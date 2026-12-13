@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Compare TREC-format runs with the baseline named in a suite's protocol.
+
+    compare_runs.py <suite> <run>... [--confirm] [--json FILE]
+
+Each run is named by its file name without the extension. Without
+``--confirm`` the runs are scored on the dev qrels, and the report says
+whether the protocol is locked (``protocol.py``); unlocked results are
+exploratory. With ``--confirm`` the runs are scored on the confirm qrels:
+the lock must be intact, every confirm run is counted in ``confirm-runs.jsonl``
+next to those qrels, and no per-query detail is printed. ``--confirm`` is
+for your own terminal: it refuses to run in a process that Claude Code started.
+
+Needs ``ir_measures`` and ``scipy`` (``uv run python compare_runs.py ...``).
+The primary measure gets an interval, a test and Holm's adjustment over the
+systems; the other measures are descriptive.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import compare_report  # noqa: E402
+from paired_stats import compare, holm, seed_for  # noqa: E402
+from protocol_files import (
+    LockState,
+    ProtocolError,
+    digest,
+    load_protocol,
+    lock_state,
+    refuse_inside_claude_code,
+    resolve,
+)  # noqa: E402
+from run_metrics import judged_measure, load_qrels, score_run  # noqa: E402
+
+
+def decide(diff: float, adjusted_p: float, protocol: dict[str, Any]) -> str:
+    """The protocol's rule: significant after adjustment, and at least the smallest difference that matters."""
+    if adjusted_p >= protocol["alpha"] or abs(diff) < protocol["min_effect"]:
+        return "no decision"
+    return "better" if diff > 0 else "worse"
+
+
+def evaluate(protocol: dict[str, Any], qrels_path: Path, runs: dict[str, Path]) -> dict[str, Any]:
+    """Score every run and compare each with the baseline on the primary measure."""
+    primary, baseline = protocol["primary"], protocol["baseline"]
+    judged = judged_measure(primary)
+    measures = protocol["measures"] + ([judged] if judged and judged not in protocol["measures"] else [])
+    qrels = load_qrels(qrels_path)
+    if len(qrels.query_ids) < 2:
+        raise ProtocolError(f"{qrels_path.name}: a comparison needs at least two judged queries")
+    scores = {name: score_run(qrels, path, measures) for name, path in runs.items()}
+
+    others = [name for name in runs if name != baseline]
+    base = [scores[baseline].values[primary][query] for query in qrels.query_ids]
+    pairs = {}
+    for name in others:
+        system = [scores[name].values[primary][query] for query in qrels.query_ids]
+        seed = seed_for("compare-runs", primary, baseline, name)
+        pairs[name] = compare(system, base, alpha=protocol["alpha"], test=protocol["test"], seed=seed)
+
+    adjusted = dict(zip(others, holm([pairs[name].p_value for name in others])))
+    decisions = {name: decide(pairs[name].mean_diff, adjusted[name], protocol) for name in others}
+    losses = {name: _largest_losses(scores[name].values[primary], scores[baseline].values[primary]) for name in others}
+    return {
+        "qrels": qrels,
+        "measures": measures,
+        "scores": scores,
+        "pairs": pairs,
+        "adjusted": adjusted,
+        "decisions": decisions,
+        "losses": losses,
+    }
+
+
+def _largest_losses(system: dict[str, float], baseline: dict[str, float], count: int = 5) -> list[tuple[str, float]]:
+    """The queries where the system loses most to the baseline."""
+    diffs = sorted((system[query] - baseline[query], query) for query in system)
+    return [(query, diff) for diff, query in diffs[:count] if diff < 0]
+
+
+def count_confirm_run(qrels_path: Path, state: LockState, runs: dict[str, Path]) -> int:
+    """Append this confirm run to the log next to the confirm qrels; return its number under this lock."""
+    log = qrels_path.parent / "confirm-runs.jsonl"
+    earlier = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    number = 1 + sum(json.loads(line).get("locked_at") == state.locked_at for line in earlier)
+
+    hashes = {name: digest(path) for name, path in runs.items()}
+    entry = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "locked_at": state.locked_at, "runs": hashes}
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry) + "\n")
+    return number
+
+
+def read_arguments() -> tuple[argparse.Namespace, dict[str, Any], dict[str, Path]]:
+    """The command line, the protocol and the runs by name; exit with a reason when they do not fit together."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("suite", type=Path)
+    parser.add_argument("runs", type=Path, nargs="+", help="TREC-format run files")
+    parser.add_argument("--confirm", action="store_true", help="score on the confirm qrels (needs an intact lock)")
+    parser.add_argument("--json", type=Path, help="also write the numbers to this file")
+    args = parser.parse_args()
+
+    try:
+        if args.confirm:
+            refuse_inside_claude_code("scoring on the confirm split")
+        protocol = load_protocol(args.suite)
+    except ProtocolError as exc:
+        sys.exit(str(exc))
+    runs = {path.stem: path for path in args.runs}
+    unreadable = [str(path) for path in args.runs if not path.is_file()]
+    if unreadable or len(runs) != len(args.runs):
+        sys.exit(f"run files must exist and have different names: {', '.join(unreadable) or 'two runs share a name'}")
+    if protocol["baseline"] not in runs or len(runs) < 2:
+        sys.exit(f"give the baseline run ({protocol['baseline']}) and at least one run to compare with it")
+    return args, protocol, runs
+
+
+def main() -> None:
+    args, protocol, runs = read_arguments()
+    state = lock_state(args.suite, protocol, confirm=args.confirm)
+    split = "confirm" if args.confirm else "dev"
+    if args.confirm and not (state.intact and protocol.get("confirm")):
+        sys.exit("--confirm needs a confirm split and an intact lock: see protocol.py status <suite> --confirm")
+    qrels_path = resolve(args.suite, protocol[split]["qrels"])
+
+    try:
+        result = evaluate(protocol, qrels_path, runs)
+    except (ProtocolError, ValueError) as exc:
+        sys.exit(str(exc))
+    number = count_confirm_run(qrels_path, state, runs) if args.confirm else 0
+    mode = compare_report.mode_line(state, confirm_number=number)
+    print(compare_report.render(args.suite.name, mode, protocol, qrels_path.name, result, detail=not args.confirm))
+    if args.json:
+        args.json.write_text(
+            json.dumps(compare_report.as_json(mode, protocol, result), indent=2) + "\n", encoding="utf-8"
+        )
+
+
+if __name__ == "__main__":
+    main()

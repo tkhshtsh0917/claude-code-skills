@@ -1,0 +1,5 @@
+{
+  "description": "Offline evaluation designed before results are seen: a locked protocol, a read-only auditor, and run comparisons with paired tests.",
+  "scopes": ["project"],
+  "python": ["ir-measures", "scipy"]
+}

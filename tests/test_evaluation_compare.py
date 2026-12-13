@@ -1,0 +1,132 @@
+"""``compare_runs.py`` from the command line: the three modes and what each may show."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.evaluation_suite import QUERIES, make_suite, run_script, write_run
+from tests.support import EVALUATION_SCRIPTS, importable
+
+try:
+    import ir_measures  # noqa: F401
+    import scipy  # noqa: F401
+except ImportError as missing:
+    raise unittest.SkipTest(
+        "needs ir_measures and scipy (check.sh runs these tests in the tool environment)"
+    ) from missing
+
+importable(EVALUATION_SCRIPTS)
+
+from compare_runs import decide  # noqa: E402
+
+
+class Suite:
+    """``dense`` beats ``bm25`` on eleven queries and leaves the twelfth unanswered; ``same`` equals ``bm25``."""
+
+    def __init__(self, root: Path) -> None:
+        self.path = make_suite(root)
+        self.holdout = root / "holdout"
+        weak = {query: "bad" for query in QUERIES}
+        strong = {query: "good" for query in QUERIES[:11]}
+        self.runs = [
+            write_run(root / f"{name}.run", ranks)
+            for name, ranks in [("bm25", weak), ("dense", strong), ("same", weak)]
+        ]
+
+    def compare(self, *options: object) -> tuple[int, str]:
+        result = run_script("compare_runs.py", self.path, *self.runs, *options)
+        return result.returncode, result.stdout + result.stderr
+
+
+class CompareRunsTest(unittest.TestCase):
+    def test_unlocked_results_are_exploratory_and_show_the_losses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            code, report = Suite(Path(tmp)).compare()
+
+        self.assertEqual(code, 0, report)
+        self.assertIn("Mode: exploratory: the protocol is not locked", report)
+        self.assertIn("12 queries (0 without a relevant document)", report)
+        self.assertRegex(report, r"\| dense \| \+0\.2857 .* 0\.0063 \| 0\.0127 \| 11 / 1 / 0 \| better \|")
+        self.assertRegex(report, r"\| same \| \+0\.0000 .* 0 / 0 / 12 \| no decision \|")
+        self.assertIn("- dense: q12 (-0.631)", report)
+        self.assertIn("| dense | 0.9167 | 0.9167 | 0.9167 | 1 |", report)
+
+    def test_locked_results_are_development_until_a_file_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = Suite(Path(tmp))
+            run_script("protocol.py", "lock", suite.path)
+            self.assertIn("Mode: development: protocol locked at", suite.compare()[1])
+
+            (suite.path / "dev.qrels").write_text("q1 0 good-q1 1\nq2 0 good-q2 1\n", encoding="utf-8")
+            self.assertIn("Mode: exploratory: changed since the lock: dev.qrels", suite.compare()[1])
+
+    def test_confirm_needs_an_intact_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = Suite(Path(tmp))
+            code, report = suite.compare("--confirm")
+            self.assertEqual(code, 1)
+            self.assertIn("--confirm needs a confirm split and an intact lock", report)
+
+            run_script("protocol.py", "lock", suite.path)
+            (suite.holdout / "confirm.qrels").write_text("q1 0 good-q1 1\nq2 0 good-q2 1\n", encoding="utf-8")
+            self.assertEqual(suite.compare("--confirm")[0], 1)
+            self.assertFalse((suite.holdout / "confirm-runs.jsonl").exists())
+
+    def test_confirm_runs_are_counted_and_show_no_per_query_detail(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = Suite(Path(tmp))
+            run_script("protocol.py", "lock", suite.path)
+            numbers = Path(tmp) / "numbers.json"
+            code, first = suite.compare("--confirm", "--json", numbers)
+            second = suite.compare("--confirm")[1]
+            written = json.loads(numbers.read_text(encoding="utf-8"))
+            log = (suite.holdout / "confirm-runs.jsonl").read_text(encoding="utf-8").splitlines()
+
+        self.assertEqual(code, 0, first)
+        self.assertIn("Mode: CONFIRMATION run 1,", first)
+        self.assertNotIn("Largest losses", first)
+        self.assertIn("CONFIRMATION run 2,", second)
+        self.assertIn("used before under this lock", second)
+        self.assertEqual(len(log), 2)
+        self.assertEqual(sorted(json.loads(log[0])["runs"]), ["bm25", "dense", "same"])
+        self.assertEqual(written["comparisons"]["dense"]["decision"], "better")
+        self.assertNotIn("q12", json.dumps(written))
+
+    def test_claude_code_can_compare_on_dev_but_not_confirm(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = Suite(Path(tmp))
+            run_script("protocol.py", "lock", suite.path)
+            refused = run_script("compare_runs.py", suite.path, *suite.runs, "--confirm", inside_claude_code=True)
+            allowed = run_script("compare_runs.py", suite.path, *suite.runs, inside_claude_code=True)
+
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn("your own terminal, outside Claude Code", refused.stderr)
+            self.assertFalse((suite.holdout / "confirm-runs.jsonl").exists())
+            self.assertIn("Mode: development", allowed.stdout)
+
+    def test_bad_input_stops_with_a_reason(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = Suite(Path(tmp))
+            missing = run_script("compare_runs.py", suite.path, suite.runs[0], Path(tmp) / "none.run")
+            alone = run_script("compare_runs.py", suite.path, suite.runs[1])
+            (suite.path / "protocol.json").write_text(json.dumps({"primary": "nDCG@10"}), encoding="utf-8")
+            broken = suite.compare()
+
+        self.assertIn("run files must exist", missing.stderr)
+        self.assertIn("give the baseline run (bm25)", alone.stderr)
+        self.assertIn("protocol.json:", broken[1])
+        self.assertEqual((missing.returncode, alone.returncode, broken[0]), (1, 1, 1))
+
+    def test_decision_needs_significance_and_a_difference_that_matters(self) -> None:
+        protocol = {"alpha": 0.05, "min_effect": 0.01}
+        self.assertEqual(decide(0.02, 0.01, protocol), "better")
+        self.assertEqual(decide(-0.02, 0.01, protocol), "worse")
+        self.assertEqual(decide(0.02, 0.05, protocol), "no decision")
+        self.assertEqual(decide(0.005, 0.001, protocol), "no decision")
+
+
+if __name__ == "__main__":
+    unittest.main()

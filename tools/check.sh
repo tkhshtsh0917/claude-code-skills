@@ -2,7 +2,8 @@
 # Run every check on this repository: a secret scan of the git history, the
 # names of tracked files, formatting, lint, the bundles' manifests, the front
 # matter of every skill, agent and rule, types, and the tests on Python 3.9
-# (macOS system Python) and on the default python3.
+# (macOS system Python) and on the default python3, and the evaluation
+# scripts' tests in the tool environment, which has ir_measures and SciPy.
 # The tool environment is synced from the lockfile once, up front (failing if
 # the lockfile no longer matches pyproject.toml); the checks then run with
 # --no-sync, so no check changes it along the way.
@@ -45,4 +46,8 @@ done
 
 uv run --no-project --python 3.9 python -I -m unittest discover -s tests -t . -q
 python3 -I -m unittest discover -s tests -t . -q
+# The run comparison needs ir_measures and SciPy, which only the tool environment has:
+# the two runs above skip its tests, so they run here.
+"${run[@]}" python -I -c 'import ir_measures, scipy'
+"${run[@]}" python -I -m unittest discover -s tests -t . -p 'test_evaluation_*.py' -q
 echo "all checks passed"

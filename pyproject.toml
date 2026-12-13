@@ -6,7 +6,7 @@ requires-python = ">=3.9"
 dependencies = []
 
 [dependency-groups]
-dev = ["ruff", "mypy"]
+dev = ["ruff", "mypy", "ir-measures", "scipy"]  # the last two for the evaluation bundle's scripts
 
 [tool.uv]
 package = false
@@ -28,3 +28,8 @@ disallow_untyped_defs = true
 check_untyped_defs = true
 warn_unused_ignores = true
 no_implicit_optional = true
+
+[[tool.mypy.overrides]]
+# SciPy ships no type information; everything else must have it.
+module = ["scipy", "scipy.*"]
+ignore_missing_imports = true
