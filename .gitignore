@@ -1,0 +1,10 @@
+# Environment and caches of this repository's tooling.
+.venv/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.cache/
+
+# Personal Claude Code settings and notes: never commit or publish these.
+.claude/settings.local.json
+CLAUDE.local.md

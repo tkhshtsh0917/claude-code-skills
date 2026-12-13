@@ -1,0 +1,30 @@
+# Tooling for this repository: lint, types and tests. Nothing here is installed into projects.
+[project]
+name = "claude-code-skills-dev"
+version = "0.0.0"
+requires-python = ">=3.9"
+dependencies = []
+
+[dependency-groups]
+dev = ["ruff", "mypy"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["tests", "bundles", "check_frontmatter", "install", "install_files"]
+
+[tool.mypy]
+# mypy 2 cannot target 3.9; check.sh runs the tests on 3.9 instead.
+python_version = "3.10"
+disallow_untyped_defs = true
+check_untyped_defs = true
+warn_unused_ignores = true
+no_implicit_optional = true
