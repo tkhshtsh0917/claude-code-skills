@@ -126,6 +126,49 @@ class CompareRunsTest(unittest.TestCase):
         self.assertEqual(decide(-0.02, 0.01, protocol), "worse")
         self.assertEqual(decide(0.02, 0.05, protocol), "no decision")
         self.assertEqual(decide(0.005, 0.001, protocol), "no decision")
+        self.assertEqual(decide(float("nan"), 0.001, protocol), "no decision")
+        self.assertEqual(decide(0.02, float("nan"), protocol), "no decision")
+
+    def test_two_names_for_one_measure_are_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = Suite(Path(tmp))
+            protocol_path = suite.path / "protocol.json"
+            protocol = json.loads(protocol_path.read_text(encoding="utf-8"))
+            protocol["measures"] = [protocol["primary"], "AP", "MAP"]
+            protocol_path.write_text(json.dumps(protocol), encoding="utf-8")
+
+            code, output = suite.compare()
+
+            self.assertEqual(code, 1)
+            self.assertIn("name the same measure", output)
+
+    def test_a_few_queries_are_flagged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            suite = make_suite(root)
+            few = "".join(f"{q} 0 good-{q} 1\n{q} 0 bad-{q} 0\n" for q in QUERIES[:4])
+            (suite / "dev.qrels").write_text(few, encoding="utf-8")
+            runs = [
+                write_run(root / f"{n}.run", {q: r for q in QUERIES[:4]})
+                for n, r in (("bm25", "bad"), ("dense", "good"))
+            ]
+
+            output = run_script("compare_runs.py", suite, *runs).stdout
+
+            self.assertIn("Only 4 queries", output)
+
+    def test_a_confirm_log_link_is_not_followed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = Suite(Path(tmp))
+            victim = Path(tmp) / "victim.txt"
+            victim.write_text("keep\n", encoding="utf-8")
+            (suite.holdout / "confirm-runs.jsonl").symlink_to(victim)
+            run_script("protocol.py", "lock", suite.path)
+
+            code, _ = suite.compare("--confirm")
+
+            self.assertNotEqual(code, 0)
+            self.assertEqual(victim.read_text(encoding="utf-8"), "keep\n")
 
 
 if __name__ == "__main__":

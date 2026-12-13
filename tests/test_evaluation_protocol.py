@@ -99,6 +99,38 @@ class ProtocolTest(unittest.TestCase):
             self.assertIn("your own terminal", result.stderr)
             self.assertFalse((suite / "protocol.lock").exists())
 
+    def test_the_lock_replaces_a_planted_link_instead_of_writing_through_it(self) -> None:
+        # The user runs the lock outside the sandbox; a sandboxed command could plant the link.
+        with tempfile.TemporaryDirectory() as tmp:
+            suite, victim = make_suite(Path(tmp)), Path(tmp) / "victim.json"
+            victim.write_text("{}", encoding="utf-8")
+            (suite / "protocol.lock").symlink_to(victim)
+
+            self.assertEqual(run_protocol("lock", suite, "--revise").returncode, 0)
+
+            self.assertEqual(victim.read_text(encoding="utf-8"), "{}")
+            self.assertFalse((suite / "protocol.lock").is_symlink())
+
+    def test_claude_code_cannot_check_the_confirm_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = make_suite(Path(tmp))
+            run_protocol("lock", suite)
+
+            refused = run_script("protocol.py", "status", suite, "--confirm", inside_claude_code=True)
+
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn("your own terminal", refused.stderr)
+
+    def test_an_unreadable_confirm_file_is_named_as_such(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = make_suite(Path(tmp))
+            run_protocol("lock", suite)
+            (Path(tmp) / "holdout" / "confirm.qrels").unlink()
+
+            self.assertEqual(
+                lock_state(suite, PROTOCOL, confirm=True).changed, ["confirm:../holdout/confirm.qrels (cannot be read)"]
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

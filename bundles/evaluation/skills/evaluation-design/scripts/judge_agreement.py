@@ -13,7 +13,8 @@ The labelled items must be a random sample of the population, and labels used to
 tune the judge's prompt must not be reused here: either breaks the correction.
 For yes/no labels the report gives the confusion counts, agreement and both error
 rates with intervals; for every kind it gives the PPI++ estimate (see
-``judge_stats.py``) next to the human-only one. Needs NumPy and SciPy.
+``judge_stats.py``) next to the human-only one. Both intervals are normal
+approximations; for yes/no labels they are cut to [0, 1]. Needs NumPy and SciPy.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -30,7 +32,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from judge_stats import confusion, corrected_mean, kappa, wilson  # noqa: E402
+from judge_stats import Estimate, confusion, corrected_mean, kappa, wilson  # noqa: E402
 
 MIN_LABELLED = 100  # below this, intervals came out too narrow in simulation
 
@@ -48,9 +50,12 @@ def read_labels(path: Path, columns: tuple[str, ...]) -> dict[str, tuple[float, 
         if row["item"] in labels:
             raise ValueError(f"{path}:{number}: item {row['item']} appears twice")
         try:
-            labels[row["item"]] = tuple(float(row[c]) for c in columns)
-        except ValueError:
-            raise ValueError(f"{path}:{number}: labels must be numbers") from None
+            values = tuple(float(row[c]) for c in columns)
+        except (TypeError, ValueError):
+            values = (math.nan,)
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError(f"{path}:{number}: labels must be finite numbers")
+        labels[row["item"]] = values
     return labels
 
 
@@ -67,7 +72,8 @@ def analyse(labelled: Mapping[str, Sequence[float]], unlabelled: Mapping[str, Se
     others = np.array([v[0] for v in unlabelled.values()])
     result: dict[str, Any] = {"labelled": len(human), "unlabelled": len(others), "alpha": alpha, "notes": []}
 
-    if set(np.unique(np.concatenate([human, judged, others]))) <= {0.0, 1.0}:
+    yes_no = set(np.unique(np.concatenate([human, judged, others]))) <= {0.0, 1.0}
+    if yes_no:
         counts = confusion(human, judged)
         agree = counts["both yes"] + counts["both no"]
         result["confusion"] = counts
@@ -77,15 +83,24 @@ def analyse(labelled: Mapping[str, Sequence[float]], unlabelled: Mapping[str, Se
         result["kappa"] = kappa(counts)
 
     estimate = corrected_mean(human, judged, others, alpha)
-    result.update(ppi=vars(estimate.ppi), human_only=vars(estimate.classical), weight=estimate.weight)
+    result.update(ppi=_shown(estimate.ppi, yes_no), human_only=_shown(estimate.classical, yes_no))
+    result["weight"] = estimate.weight
     result.update(correlation=estimate.correlation, width_ratio=estimate.width_ratio)
     if len(human) < MIN_LABELLED:
         result["notes"].append(
             f"only {len(human)} labelled items; below {MIN_LABELLED} the intervals can be too narrow"
         )
-    if estimate.weight == 0.0:
+    if np.all(human == human[0]):
+        result["notes"].append("every human label is the same; the intervals say nothing about the uncertainty")
+    elif estimate.weight == 0.0:
         result["notes"].append("the judge does not track the human labels; the estimate is the human-only one")
     return result
+
+
+def _shown(estimate: Estimate, proportion: bool) -> dict[str, float]:
+    """An estimate as plain values; a proportion's interval is cut to [0, 1]."""
+    values = vars(estimate)
+    return {**values, "low": max(values["low"], 0.0), "high": min(values["high"], 1.0)} if proportion else dict(values)
 
 
 def report(result: dict) -> str:

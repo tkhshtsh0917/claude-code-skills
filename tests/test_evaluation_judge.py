@@ -88,6 +88,15 @@ class InputTest(unittest.TestCase):
         self.assertAlmostEqual(result["false_negative_rate"]["value"], 1 / 3)
         self.assertTrue(any("below 100" in note for note in result["notes"]))
 
+    def test_yes_no_intervals_stay_inside_zero_and_one_and_constant_labels_are_flagged(self) -> None:
+        labelled = {f"l{i}": (1.0, 1.0) for i in range(5)}
+
+        result = analyse(labelled, {"x": (1.0,), "y": (0.0,)}, 0.05)
+
+        self.assertLessEqual(result["ppi"]["high"], 1.0)
+        self.assertGreaterEqual(result["ppi"]["low"], 0.0)
+        self.assertTrue(any("every human label is the same" in note for note in result["notes"]))
+
     def test_scores_get_the_estimate_without_confusion_counts(self) -> None:
         labelled = {"a": (0.5, 0.4), "b": (0.9, 0.8), "c": (0.2, 0.3)}
 
@@ -97,7 +106,9 @@ class InputTest(unittest.TestCase):
         cases = {
             "repeated": ("item,human,judge", ["a,1,1", "a,0,0"], "appears twice"),
             "missing column": ("item,human", ["a,1"], "needs the columns"),
-            "not a number": ("item,human,judge", ["a,yes,1"], "must be numbers"),
+            "not a number": ("item,human,judge", ["a,yes,1"], "must be finite numbers"),
+            "not finite": ("item,human,judge", ["a,nan,1"], "must be finite numbers"),
+            "infinite": ("item,human,judge", ["a,1,inf"], "must be finite numbers"),
         }
         for name, (header, rows, message) in cases.items():
             with self.subTest(case=name), self.assertRaisesRegex(ValueError, message):

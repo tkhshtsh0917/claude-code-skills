@@ -37,6 +37,7 @@ from protocol_files import (  # noqa: E402
     load_protocol,
     lock_state,
     refuse_inside_claude_code,
+    replace_file,
     tracked,
 )
 
@@ -60,13 +61,15 @@ def cmd_lock(suite: Path, revise: bool) -> int:
         return 1
     revisions = previous.revisions + 1 if previous.locked_at else 0
     lock = {"version": 1, "locked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "revisions": revisions}
-    (suite / "protocol.lock").write_text(json.dumps({**lock, "files": hashes}, indent=2) + "\n", encoding="utf-8")
+    replace_file(suite / "protocol.lock", json.dumps({**lock, "files": hashes}, indent=2) + "\n")
     print(f"locked {len(hashes)} files" + (f" (revision {revisions})" if revisions else ""))
     return 0
 
 
 def cmd_status(suite: Path, confirm: bool) -> int:
     """Say whether the suite is locked and unchanged."""
+    if confirm:
+        refuse_inside_claude_code("checking the confirm files")
     state = lock_state(suite, load_protocol(suite), confirm=confirm)
     if not state.locked_at:
         print("not locked: results are exploratory")

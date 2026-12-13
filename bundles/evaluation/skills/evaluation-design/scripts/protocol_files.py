@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,19 @@ class LockState:
     @property
     def intact(self) -> bool:
         return bool(self.locked_at) and not self.changed
+
+
+def replace_file(path: Path, text: str) -> None:
+    """Write ``path`` as a new file and rename it into place, so a link there is replaced, never written through."""
+    fd, temporary = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
 def refuse_inside_claude_code(action: str) -> None:
@@ -133,5 +147,5 @@ def lock_state(suite: Path, protocol: dict[str, Any], *, confirm: bool) -> LockS
             if digest(path) != recorded[label]:
                 state.changed.append(label)
         except OSError:
-            state.changed.append(label)
+            state.changed.append(f"{label} (cannot be read)")
     return state

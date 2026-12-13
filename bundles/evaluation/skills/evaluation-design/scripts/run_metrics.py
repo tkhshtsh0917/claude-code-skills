@@ -78,6 +78,8 @@ def score_run(qrels: Qrels, run_path: Path, measures: list[str]) -> RunScores:
     values = {measure: {query: 0.0 for query in qrels.query_ids} for measure in measures}
 
     parsed = {str(parse_measure(measure)): measure for measure in measures}
+    if len(parsed) != len(measures):
+        raise ValueError(f"two of the measures {', '.join(measures)} name the same measure; list each once")
     for result in ir_measures.iter_calc([parse_measure(measure) for measure in measures], qrels.rows, run):
         if result.query_id in values[parsed[str(result.measure)]]:
             values[parsed[str(result.measure)]][result.query_id] = float(result.value)

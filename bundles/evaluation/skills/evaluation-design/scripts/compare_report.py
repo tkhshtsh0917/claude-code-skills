@@ -21,6 +21,9 @@ def mode_line(state: LockState, *, confirm_number: int) -> str:
     return f"development: protocol locked at {state.locked_at}{revised}"
 
 
+FEW_QUERIES = 10  # below this, a randomization test's smallest p-value is near 0.002 or larger
+
+
 def render(
     suite: str, mode: str, protocol: dict[str, Any], qrels_name: str, result: dict[str, Any], *, detail: bool
 ) -> str:
@@ -34,6 +37,11 @@ def render(
         f"- Qrels: {qrels_name}, {len(qrels.query_ids)} queries ({qrels.without_relevant} without a relevant document)"
     )
     lines.append(f"- Primary measure: {protocol['primary']}; baseline: {protocol['baseline']}; {rule}")
+    if len(qrels.query_ids) < FEW_QUERIES:
+        lines.append(
+            f"- Only {len(qrels.query_ids)} queries: the test cannot reach small p-values and the interval is"
+            " unreliable; treat any decision as exploratory"
+        )
 
     lines += ["", "## Measures", "", *_measure_table(result)]
     lines += ["", f"## {protocol['primary']} against {protocol['baseline']}", "", *_comparison_table(protocol, result)]

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -43,7 +44,7 @@ from run_metrics import judged_measure, load_qrels, score_run  # noqa: E402
 
 def decide(diff: float, adjusted_p: float, protocol: dict[str, Any]) -> str:
     """The protocol's rule: significant after adjustment, and at least the smallest difference that matters."""
-    if adjusted_p >= protocol["alpha"] or abs(diff) < protocol["min_effect"]:
+    if not (adjusted_p < protocol["alpha"] and abs(diff) >= protocol["min_effect"]):  # NaN fails both
         return "no decision"
     return "better" if diff > 0 else "worse"
 
@@ -94,7 +95,8 @@ def count_confirm_run(qrels_path: Path, state: LockState, runs: dict[str, Path])
 
     hashes = {name: digest(path) for name, path in runs.items()}
     entry = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "locked_at": state.locked_at, "runs": hashes}
-    with log.open("a", encoding="utf-8") as handle:
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)  # never append through a link
+    with os.fdopen(os.open(log, flags, 0o644), "a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
     return number
 
@@ -135,7 +137,10 @@ def main() -> None:
         result = evaluate(protocol, qrels_path, runs)
     except (ProtocolError, ValueError) as exc:
         sys.exit(str(exc))
-    number = count_confirm_run(qrels_path, state, runs) if args.confirm else 0
+    try:
+        number = count_confirm_run(qrels_path, state, runs) if args.confirm else 0
+    except OSError as exc:  # a link at the log's name, for one: it is never written through
+        sys.exit(f"cannot record the confirm run in {exc.filename}: {exc.strerror}")
     mode = compare_report.mode_line(state, confirm_number=number)
     print(compare_report.render(args.suite.name, mode, protocol, qrels_path.name, result, detail=not args.confirm))
     if args.json:
