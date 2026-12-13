@@ -1,0 +1,7 @@
+{
+  "description": "ML and IR correctness review of a change (numerics, leakage, metrics, sampling), and the standards behind it.",
+  "scopes": [
+    "project",
+    "user"
+  ]
+}
