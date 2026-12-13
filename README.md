@@ -55,7 +55,7 @@ The installer prints this for the bundles you choose; it does not change setting
 A skill or agent changes what Claude may do, so read these files as you would read code, here and from anywhere else.
 
 - `allowed-tools` in a skill pre-approves commands. Here, `paper-survey`, `knowledge-maintenance` and `evaluation-design` use it, each for its own script and nothing else (`evaluation-design` only for reading a protocol's status).
-- `hooks` in a skill run outside the sandbox with your access. Here, only `paper-survey` has one: a Stop hook that keeps a session from ending while a note cites a reference its database record does not support.
+- `hooks` in a skill run outside the sandbox with your access. Here, only `paper-survey` has one: a Stop hook that keeps a session from ending while a note cites a reference its database record does not support. The hook only reads, and never through a link. It guards against mistakes, not against a session set on getting past it: Claude can write the survey's state, so a session that rewrites it gets past the check.
 - The scripts use only the Python standard library, except `evaluation`'s run comparison and judge check, which also need `ir-measures`, SciPy and NumPy.
 - A folder with `.claude-plugin/plugin.json` under `.claude/skills/` is loaded as a plugin, with hooks and servers of its own. No bundle here contains one, and the checks fail if one appears.
 
