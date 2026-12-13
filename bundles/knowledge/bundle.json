@@ -1,0 +1,7 @@
+{
+  "description": "Read-only audit of an Obsidian vault, with fixes applied only after approval.",
+  "scopes": [
+    "project",
+    "user"
+  ]
+}
