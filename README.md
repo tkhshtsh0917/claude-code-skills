@@ -45,6 +45,7 @@ The installer prints this for the bundles you choose; it does not change setting
 
   It keeps its state in `.paper-survey/` in the project (ignored by git) and writes notes to `docs/papers` or the folder you name.
 - `knowledge` expects to run from the root of an Obsidian vault and never reads `.obsidian/`.
+- `ml` asks you to keep the test split out of Claude's reach; `rules/ml.md` shows the two settings that enforce it, since a rule alone is only guidance.
 
 ## Before you add a skill, read it
 
