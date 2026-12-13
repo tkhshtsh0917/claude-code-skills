@@ -19,7 +19,7 @@ importable(PAPER_SCRIPTS)
 
 from refs_lookup import normalize_arxiv, normalize_doi, resolve  # noqa: E402
 from refs_match import score, title_similarity  # noqa: E402
-from refs_notes import check, front_matter, note_name, note_names, parse_front_matter, save_json  # noqa: E402
+from refs_notes import check, front_matter, listed_title, note_name, note_names, parse_front_matter, save_json  # noqa: E402
 
 PAPER = {
     "title": "Steering Semantic Data Processing With DocWrangler",
@@ -98,6 +98,17 @@ class ResolveTest(unittest.TestCase):
         }
         result = resolve({"title": "A Paper That Does Not Exist At All", "year": 2026}, fake_get(empty))
         self.assertEqual((result["status"], result["found"]), ("not_found", None))
+
+
+class ListingTest(unittest.TestCase):
+    def test_a_rejected_candidate_is_listed_under_its_own_title(self) -> None:
+        # Its closest record is another work; naming that one would mislead.
+        rejected = {"cited": {"title": "A pull request"}, "found": {"title": "Another paper"}, "status": "not_found"}
+        accepted = {**rejected, "status": "confirmed"}
+
+        self.assertEqual(listed_title(rejected), "A pull request")
+        self.assertEqual(listed_title(accepted), "Another paper")
+        self.assertEqual(listed_title({"cited": {}, "found": None, "status": "not_found"}), "(no title)")
 
 
 class CheckTest(unittest.TestCase):

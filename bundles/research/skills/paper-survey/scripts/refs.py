@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from refs_lookup import resolve  # noqa: E402
-from refs_notes import check, front_matter, load_json, note_names, save_json, slug, state_dir  # noqa: E402
+from refs_notes import check, front_matter, listed_title, load_json, note_names, save_json, slug, state_dir  # noqa: E402
 
 PAPER_NOTE = re.compile(r"(\d{4}|nd)-.+\.md$")  # note_name(): <year>-<first author>-<title words>.md
 
@@ -76,8 +76,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     save_json(directory / "resolved.json", results)
 
     for result in results:
-        title = result["found"]["title"] if result["found"] else result["cited"].get("title") or "(no title)"
-        print(f"{result['status']:>10} {result['score']:>3}  {title}")
+        print(f"{result['status']:>10} {result['score']:>3}  {listed_title(result)}")
         for error in result["errors"]:
             print(f"{'':>15}lookup error: {error}")
     for result, name in zip(results, note_names(results)):

@@ -91,6 +91,17 @@ def record_fields(result: dict[str, Any]) -> dict[str, Any]:
     return {key: values.get(key, "") for key in FIELDS}
 
 
+def listed_title(result: dict[str, Any]) -> str:
+    """The title to print for one candidate: the record's when it was accepted, otherwise the cited one.
+
+    A rejected candidate still carries its closest record, which is another work;
+    printing that title would name a paper that was not the one looked for.
+    """
+    accepted = result["found"] and result["status"] != "not_found"
+    title = result["found"]["title"] if accepted else result["cited"].get("title")
+    return title or "(no title)"
+
+
 def front_matter(result: dict[str, Any]) -> str:
     """YAML front matter for an accepted reference (JSON scalars are valid YAML)."""
     lines = [f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in record_fields(result).items()]
