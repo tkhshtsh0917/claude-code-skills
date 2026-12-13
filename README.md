@@ -1,0 +1,78 @@
+# claude-code-skills
+
+Skills and agents for [Claude Code](https://code.claude.com/docs), for machine learning, search and recommendation, NLP and backend work: design and code review, paper surveys, and knowledge base upkeep.
+
+They are grouped into bundles that you copy into a project's `.claude/` folder or into `~/.claude/`. The bundles assume nothing beyond Claude Code itself; [claude-code-template](https://github.com/tkhshtsh0917/claude-code-template) is the safe setup they were written to run in.
+
+## Bundles
+
+| Bundle | Adds | Use |
+| --- | --- | --- |
+| `review` | `/design-review`, the `design-critic` agent, `rules/review.md` | Review a design document or ADR from five perspectives with read-only critics, and the standards that every review follows, the bundled `/code-review` included |
+| `ml` | `/ml-review`, the `ml-reviewer` agent, `rules/ml.md` | Review a change for ML and IR correctness: numerics, leakage, metrics, sampling and evaluation claims |
+| `research` | `/paper-survey`, the `paper-scout` agent, `rules/research.md` | Survey the literature and verify every reference against arXiv, Crossref, OpenAlex or Semantic Scholar before a note may cite it |
+| `knowledge` | `/knowledge-maintenance` | Audit an Obsidian vault with a read-only script and apply only the fixes you approve |
+
+Every skill runs only when you call it (`disable-model-invocation: true`). The agents are read-only: none can edit files or run commands.
+
+## Install
+
+Clone this repository, then run the installer in your own terminal (needs Python 3.9 or later):
+
+```sh
+python3 tools/install.py --list
+python3 tools/install.py --project ../your-repo review ml            # show what would change
+python3 tools/install.py --project ../your-repo review ml --write    # apply it
+python3 tools/install.py --user knowledge --write                    # into ~/.claude, for every project
+```
+
+- Nothing is overwritten. A file that already exists and differs is kept and reported, so compare it by hand when you update; nothing is written through a symbolic link.
+- `--project` copies into the repository's `.claude/` and appends the entries a bundle needs to its `.gitignore`. Commit the copied files: your team and cloud sessions then get the same skills.
+- `--user` copies into `~/.claude/` (or `CLAUDE_CONFIG_DIR`). `research` is for projects only, because its Stop hook looks for its script under the project's `.claude/`.
+- Rules are loaded into every session of the project (or, with `--user`, of every project). Trim `rules/review.md` and `rules/ml.md` to what your project wants; they are a starting point.
+
+Run the installer yourself, not through Claude Code: a sandbox that protects `.claude/skills` and `.claude/agents`, as claude-code-template's does, refuses these writes.
+
+## What a bundle needs
+
+The installer prints this for the bundles you choose; it does not change settings.
+
+- `research` contacts `export.arxiv.org`, `api.crossref.org`, `api.openalex.org` and `api.semanticscholar.org` from a script. Where the Bash sandbox limits hosts, allow these four. With claude-code-template's user settings (`strictAllowlist`), a project's own settings cannot add hosts: put them in your user settings, or in a file outside the repository that you pass with `claude --settings <file>`:
+
+  ```json
+  { "sandbox": { "network": { "allowedDomains": ["export.arxiv.org", "api.crossref.org", "api.openalex.org", "api.semanticscholar.org"] } } }
+  ```
+
+  It keeps its state in `.paper-survey/` in the project (ignored by git) and writes notes to `docs/papers` or the folder you name.
+- `knowledge` expects to run from the root of an Obsidian vault and never reads `.obsidian/`.
+
+## Before you add a skill, read it
+
+A skill or agent changes what Claude may do, so read these files as you would read code, here and from anywhere else.
+
+- `allowed-tools` in a skill pre-approves commands. Here, only `paper-survey` and `knowledge-maintenance` use it, each for its own script and nothing else.
+- `hooks` in a skill run outside the sandbox with your access. Here, only `paper-survey` has one: a Stop hook that keeps a session from ending while a note cites a reference its database record does not support.
+- The scripts use only the Python standard library.
+- A folder with `.claude-plugin/plugin.json` under `.claude/skills/` is loaded as a plugin, with hooks and servers of its own. No bundle here contains one, and the checks fail if one appears.
+
+## Layout
+
+```
+bundles/<name>/
+  bundle.json     what the bundle is, where it may go, and what it needs
+  skills/         copied to .claude/skills/
+  agents/         copied to .claude/agents/
+  rules/          copied to .claude/rules/
+tools/            the installer and the checks
+tests/            tests of the tools and of the bundles' scripts
+```
+
+`bundle.json` takes `description`, `scopes` (`project`, `user` or both) and the optional lists `gitignore`, `hosts` and `python`.
+
+## Maintaining this repository
+
+`mise trust && mise install && mise run setup` installs the pinned tools and the git hook. `mise run check` runs everything CI runs: a secret scan of the history, a check that no tracked file is a personal settings file, token or key, formatting, lint, the bundles' manifests, the front matter of every skill, agent and rule, types, and the tests on Python 3.9 and the default `python3`.
+
+## License
+
+[MIT No Attribution](LICENSE): copy, change and relicense any part without keeping the notice.
