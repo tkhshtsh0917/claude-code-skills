@@ -27,7 +27,8 @@ python3 tools/install.py --project ../your-repo review ml --write    # apply it
 python3 tools/install.py --user knowledge --write                    # into ~/.claude, for every project
 ```
 
-- Nothing is overwritten. A file that already exists and differs is kept and reported, so compare it by hand when you update; nothing is written through a symbolic link.
+- Nothing is overwritten. A file that already exists and differs is kept and reported; nothing is written through a symbolic link.
+- To bring installed bundles up to a newer version of this repository, pull it and run the installer again with `--update` (`--update --write` to apply). The bundles' skills and agents become the new version's: files that differ are replaced, and files a skill no longer ships are removed. Rules are kept, since you trim them; those that differ are listed to compare by hand. Skills and agents a bundle dropped are listed for you to remove. In a project it runs only when the files it changes have no uncommitted changes, so review the result with `git diff` and commit it; in `~/.claude` it first copies them to a backup folder beside it (`~/.claude.bundles-backup-<time>`).
 - `--project` copies into the repository's `.claude/` and appends the entries a bundle needs to its `.gitignore`. Commit the copied files: your team and cloud sessions then get the same skills.
 - `--user` copies into `~/.claude/` (or `CLAUDE_CONFIG_DIR`). `research` and `evaluation` are for projects only: `research`'s Stop hook and the lock command `evaluation` hands you look for their scripts under the project's `.claude/`.
 - Rules are loaded into every session of the project (or, with `--user`, of every project). Trim `rules/review.md` and `rules/ml.md` to what your project wants; they are a starting point.
@@ -70,7 +71,7 @@ tools/            the installer and the checks
 tests/            tests of the tools and of the bundles' scripts
 ```
 
-`bundle.json` takes `description`, `scopes` (`project`, `user` or both) and the optional lists `gitignore`, `hosts` and `python`.
+`bundle.json` takes `description`, `scopes` (`project`, `user` or both) and the optional lists `gitignore`, `hosts`, `python` and `retired` (skills, agents or rules an earlier version shipped, as paths under `.claude/`).
 
 ## Maintaining this repository
 

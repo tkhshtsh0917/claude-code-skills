@@ -4,11 +4,13 @@ A bundle is a folder with ``bundle.json`` and any of ``skills/``, ``agents/`` an
 ``rules/``, laid out as they go under ``.claude/``. ``bundle.json`` says:
 
     {"description": "...", "scopes": ["project", "user"],
-     "gitignore": [".paper-survey/"], "hosts": ["export.arxiv.org"], "python": ["scipy"]}
+     "gitignore": [".paper-survey/"], "hosts": ["export.arxiv.org"], "python": ["scipy"],
+     "retired": ["skills/old-name"]}
 
 ``scopes`` says where the bundle may go: a project's ``.claude/`` or ``~/.claude/``.
-The last three keys are optional: entries the project's ``.gitignore`` needs, hosts
-the bundle's scripts reach, and packages its scripts import.
+The other keys are optional: entries the project's ``.gitignore`` needs, hosts the
+bundle's scripts reach, packages its scripts import, and skills, agents or rules that
+earlier versions shipped and this one dropped (paths under ``.claude/``).
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1] / "bundles"
 CONTENTS = ("skills", "agents", "rules")
 SCOPES = ("project", "user")
-LISTS = ("gitignore", "hosts", "python")
+LISTS = ("gitignore", "hosts", "python", "retired")
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,7 @@ class Bundle:
     gitignore: tuple[str, ...] = ()
     hosts: tuple[str, ...] = ()
     python: tuple[str, ...] = ()
+    retired: tuple[str, ...] = ()
 
     @property
     def contents(self) -> list[str]:

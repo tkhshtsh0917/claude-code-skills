@@ -2,7 +2,8 @@
 """Copy bundles of skills, agents and rules into a project's .claude/ or into ~/.claude/.
 
 Nothing is overwritten: a file that already exists, or would be written through a
-link, is kept and reported. For a project, the bundles' entries missing from its
+link, is kept and reported. With ``--update``, the bundles' skills and agents are
+made this version's (see update.py); rules are still kept. For a project, the bundles' entries missing from its
 .gitignore are appended. Hosts the bundles reach and packages their scripts need
 are printed, not configured. Nothing is written unless ``--write``.
 
@@ -14,6 +15,7 @@ Usage:
     python3 tools/install.py --project ../your-repo review ml            # show what would change
     python3 tools/install.py --project ../your-repo review ml --write    # apply it
     python3 tools/install.py --user knowledge --write                    # into ~/.claude
+    python3 tools/install.py --project ../your-repo review --update --write    # to this version
 """
 
 from __future__ import annotations
@@ -26,31 +28,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import install_files  # noqa: E402
+import update  # noqa: E402
 from bundles import Bundle, available  # noqa: E402
-
-GITIGNORE_HEADER = "# Claude Code bundles (from claude-code-skills)"
+from ignores import append_ignores, linked, missing_ignores  # noqa: E402
 
 
 def plan(chosen: list[Bundle], root: Path, into: Path) -> list[install_files.Copy]:
     """The copies of every chosen bundle's skills, agents and rules into ``root / into``."""
     return [copy for bundle in chosen for copy in install_files.plan(bundle.path, root, bundle.contents, into)]
-
-
-def missing_ignores(path: Path, chosen: list[Bundle]) -> list[str]:
-    """The chosen bundles' .gitignore entries that ``path`` lacks, each once."""
-    present = {line.strip() for line in path.read_text(encoding="utf-8").splitlines()} if path.exists() else set()
-    wanted = dict.fromkeys(line for bundle in chosen for line in bundle.gitignore)
-    return [line for line in wanted if line not in present]
-
-
-def append_ignores(path: Path, lines: list[str]) -> None:
-    """Append ``lines`` to a .gitignore under a comment, keeping its bytes and line endings."""
-    old = path.read_bytes() if path.exists() else b""
-    end = b"\r\n" if b"\r\n" in old else b"\n"
-    block = [b"", GITIGNORE_HEADER.encode(), *(line.encode() for line in lines), b""]
-
-    with path.open("ab") as handle:  # append in place: no rewrite of what is there
-        handle.write((end if old and not old.endswith(b"\n") else b"") + end.join(block))
 
 
 def requirements(chosen: list[Bundle]) -> list[str]:
@@ -65,34 +50,41 @@ def requirements(chosen: list[Bundle]) -> list[str]:
     return notes
 
 
-def install_project(repository: Path, chosen: list[Bundle], write: bool) -> list[str]:
+def install_project(repository: Path, chosen: list[Bundle], write: bool, upgrade: bool = False) -> list[str]:
     """Plan the bundles into ``repository/.claude``; apply the plan when ``write``."""
     copies = plan(chosen, repository, Path(".claude"))
+    extra: list[Path] = []
+    notes: list[str] = []
+    if upgrade:
+        copies, extra, notes = update.plan(copies, repository / ".claude", chosen)
+        refused = update.git_problems(repository, update.touched(copies, extra))
+        if refused:
+            sys.exit(f"cannot update: {refused[0]}")
     ignores = missing_ignores(repository / ".gitignore", chosen)
-    linked = _linked(repository / ".gitignore", repository)
-    notes = install_files.describe(copies) + [f"add to .gitignore: {line}" for line in ignores]
-    if ignores and linked:
+    blocked = linked(repository / ".gitignore", repository)
+    notes = install_files.describe(copies) + update.describe(copies, extra) + notes
+    notes += [f"add to .gitignore: {line}" for line in ignores]
+    if ignores and blocked:
         notes.append(f"skip {repository / '.gitignore'} (it is a link; add the lines by hand)")
 
     if write:
-        notes += install_files.apply(copies)
-        if ignores and not linked:
+        notes += install_files.apply(copies) + update.apply(copies, extra, repository / ".claude", backup=False)
+        if ignores and not blocked:
             append_ignores(repository / ".gitignore", ignores)
     return notes
 
 
-def _linked(path: Path, root: Path) -> bool:
-    """True if writing ``path`` would reach another file: a symbolic link on the way, or a hard link."""
-    symbolic = install_files.through_link(root, path.relative_to(root))
-    return symbolic or (path.is_file() and path.stat().st_nlink > 1)
-
-
-def install_user(claude_dir: Path, chosen: list[Bundle], write: bool) -> list[str]:
+def install_user(claude_dir: Path, chosen: list[Bundle], write: bool, upgrade: bool = False) -> list[str]:
     """Plan the bundles into ``claude_dir`` (``~/.claude``, which may itself be a link); apply when ``write``."""
-    copies = plan(chosen, claude_dir.resolve(), Path())
-    notes = install_files.describe(copies)
+    root = claude_dir.resolve()
+    copies = plan(chosen, root, Path())
+    extra: list[Path] = []
+    notes: list[str] = []
+    if upgrade:
+        copies, extra, notes = update.plan(copies, root, chosen)
+    notes = install_files.describe(copies) + update.describe(copies, extra) + notes
     if write:
-        notes += install_files.apply(copies)
+        notes += install_files.apply(copies) + update.apply(copies, extra, root, backup=True)
     return notes
 
 
@@ -128,6 +120,9 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     where.add_argument("--list", action="store_true", help="list the bundles")
     parser.add_argument("bundles", nargs="*", help="bundle names")
     parser.add_argument("--write", action="store_true", help="apply the changes instead of only showing them")
+    parser.add_argument(
+        "--update", action="store_true", help="replace the bundles' skills and agents with this version"
+    )
     args = parser.parse_args(argv)
 
     if not args.list and not args.bundles:
@@ -149,9 +144,9 @@ def main() -> None:
 
     chosen = choose(args.bundles, "project" if args.project else "user", bundles)
     if args.project:
-        notes = install_project(args.project.resolve(), chosen, args.write)
+        notes = install_project(args.project.resolve(), chosen, args.write, args.update)
     else:
-        notes = install_user(user_dir(dict(os.environ)), chosen, args.write)
+        notes = install_user(user_dir(dict(os.environ)), chosen, args.write, args.update)
 
     print("\n".join(notes) if notes else "nothing to change")
     needs = requirements(chosen)
