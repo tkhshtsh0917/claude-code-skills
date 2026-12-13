@@ -17,12 +17,13 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from typing import Any, Callable
 
-from refs_match import CONFIRMED, score, status
+from refs_match import CONFIRMED, names_authors, score, status
 
 Getter = Callable[[str], bytes]
 Record = dict[str, Any]
 
 _ATOM = {"a": "http://www.w3.org/2005/Atom"}
+_IDENTIFIER_LOOKUPS = ("arxiv", "crossref")  # lookups by arXiv ID or DOI, as opposed to title searches
 _ARXIV_ID = re.compile(r"^(?:arxiv:)?([a-z.-]*/?\d{4}\.?\d{3,5})(?:v\d+)?$", re.IGNORECASE)
 
 
@@ -178,7 +179,7 @@ def resolve(ref: dict[str, Any], get: Getter = http_get) -> dict[str, Any]:
         ]
 
     best: Record | None = None
-    best_score, errors = -1, []
+    best_score, by_identifier, errors = -1, False, []
     for name, lookup in lookups:
         if best_score >= CONFIRMED:
             break
@@ -190,13 +191,13 @@ def resolve(ref: dict[str, Any], get: Getter = http_get) -> dict[str, Any]:
         for record in found:
             value = score(ref, record)
             if value > best_score:
-                best, best_score = record, value
+                best, best_score, by_identifier = record, value, name in _IDENTIFIER_LOOKUPS
 
     value = max(best_score, 0)
     return {
         "cited": ref,
         "found": best,
         "score": value,
-        "status": status(value) if best else "not_found",
+        "status": status(value, by_identifier or names_authors(ref)) if best else "not_found",
         "errors": errors,
     }

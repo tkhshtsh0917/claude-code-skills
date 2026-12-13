@@ -97,8 +97,18 @@ def _year(value: Any) -> int | None:
     return int(value) if isinstance(value, str) and value.strip().isdigit() else None
 
 
-def status(value: int) -> str:
-    """Map a score to confirmed, probable or not_found."""
-    if value >= CONFIRMED:
+def names_authors(cited: dict[str, Any]) -> bool:
+    """True if the cited reference gives at least one author to compare."""
+    return bool(_names(cited.get("authors")))
+
+
+def status(value: int, corroborated: bool = True) -> str:
+    """Map a score to confirmed, probable or not_found.
+
+    ``corroborated`` is false when nothing but the title and year could be compared:
+    the reference names no author and no identifier led to the record. Another work
+    with the same title would score as high, so such a match is at most probable.
+    """
+    if value >= CONFIRMED and corroborated:
         return "confirmed"
     return "probable" if value >= PROBABLE else "not_found"

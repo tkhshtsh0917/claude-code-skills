@@ -80,6 +80,22 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(result["found"]["doi"], "10.1145/3746059.3747625")
         self.assertTrue(any("crossref:" in error for error in result["errors"]))
 
+    def test_a_title_match_without_authors_is_only_probable(self) -> None:
+        # Another work with the same title would score as high, so title and year alone do not confirm.
+        crossref = {"message": {"items": [{"title": [PAPER["title"]], "DOI": "10.1145/3746059.3747625",
+                                           "author": [{"family": "Shankar", "given": "Shreya"}],
+                                           "issued": {"date-parts": [[2025, 9]]}}]}}  # fmt: skip
+        routes = {"https://api.crossref.org/works?": json.dumps(crossref).encode()}
+        anonymous = {"title": PAPER["title"], "year": 2025}
+
+        self.assertEqual(resolve(anonymous, fake_get(routes))["status"], "probable")
+        self.assertEqual(resolve(dict(anonymous, authors=PAPER["authors"]), fake_get(routes))["status"], "confirmed")
+
+    def test_an_identifier_confirms_without_authors(self) -> None:
+        cited = {"title": PAPER["title"], "year": 2025, "arxiv_id": "2504.14764"}
+
+        self.assertEqual(resolve(cited, fake_get({"https://export.arxiv.org/": ATOM}))["status"], "confirmed")
+
     def test_missing_or_mistyped_fields_do_not_crash(self) -> None:
         cited = {"title": None, "authors": [None, "Shreya Shankar"], "year": "2025", "arxiv_id": "2504.14764"}
         result = resolve(cited, fake_get({"https://export.arxiv.org/": ATOM}))

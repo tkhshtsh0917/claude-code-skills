@@ -39,7 +39,7 @@ Run the script as written below (`start`, `resolve` and `check` are pre-approved
 
 5. **Resolve.**
    `python3 -I "${CLAUDE_SKILL_DIR}/scripts/refs.py" resolve --project "${CLAUDE_PROJECT_DIR}" --session "${CLAUDE_SESSION_ID}"`
-   It prints each candidate's status (`confirmed`, `probable`, `not_found`) and, for every accepted paper, the note's file name and front matter. Drop `not_found` papers. If a lookup error rather than a missing record caused `not_found`, say so to the user instead of retrying in a loop.
+   It prints each candidate's status (`confirmed`, `probable`, `not_found`) and, for every accepted paper, the note's file name and front matter. A match on title and year alone (the scout gave no authors, and no arXiv ID or DOI led to the record) is at most `probable`. Drop `not_found` papers. If a lookup error rather than a missing record caused `not_found`, say so to the user instead of retrying in a loop.
 
 6. **Write one note per accepted paper** with the Write tool (not a shell command, so that the edit permission rules apply) in the notes directory, under the printed file name. Start it with the printed front matter unchanged, except `read_depth`, which you set to the scout's value (`full`, `abstract` or `snippet`). Then add these sections in the output language set in `.claude/CLAUDE.md` (or by the user), using only what the scouts reported:
    - Summary (two or three sentences)
