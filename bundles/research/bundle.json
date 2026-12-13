@@ -1,0 +1,15 @@
+{
+  "description": "Literature survey that verifies every reference against arXiv, Crossref, OpenAlex or Semantic Scholar.",
+  "scopes": [
+    "project"
+  ],
+  "gitignore": [
+    ".paper-survey/"
+  ],
+  "hosts": [
+    "export.arxiv.org",
+    "api.crossref.org",
+    "api.openalex.org",
+    "api.semanticscholar.org"
+  ]
+}
