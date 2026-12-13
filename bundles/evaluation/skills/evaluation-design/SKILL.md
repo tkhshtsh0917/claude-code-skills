@@ -37,6 +37,10 @@ Ask the user one question at a time, each with your recommendation and the reaso
 
 5. **If a model will judge,** write the judge's specification and its validation plan into `protocol.md`: one criterion per call, the scale with every level described, an explicit "cannot tell", the model and version pinned, the prompt kept in a file listed under `frozen`, how many items a person labels and who, and that the judge's scores count only after its agreement with those labels is measured. Say so when the judge comes from the same model family as a system under test. The judging runs in the project's own code, not in this session.
 
+   Plan the measurement for `judge_agreement.py`: people label a random sample of the items (not items picked by the judge's score), about 100 or more; labels used to tune the judge's prompt are kept apart and not reused; the judge also labels the rest. It takes `labelled.csv` (`item,human,judge`) and `unlabelled.csv` (`item,judge`):
+   `uv run python "${CLAUDE_SKILL_DIR}/scripts/judge_agreement.py" labelled.csv unlabelled.csv`
+   It reports agreement and both error rates for yes/no labels, and the mean estimated with the judge's help (PPI++) next to the human-only one. Report those two estimates and the ratio of their interval widths, not the judge's raw mean.
+
 6. **Write the protocol.** `protocol.md` in prose: the question, the item, the splits and how they were made, the primary measure and why, the baseline, the smallest difference that matters and what it is worth, the decision rule, what was looked at before the lock, and the limits from step 2. `protocol.json` for the scripts:
 
    ```json

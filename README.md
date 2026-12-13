@@ -11,7 +11,7 @@ They are grouped into bundles that you copy into a project's `.claude/` folder o
 | `review` | `/design-review`, the `design-critic` agent, `rules/review.md` | Review a design document or ADR from five perspectives with read-only critics, and the standards that every review follows, the bundled `/code-review` included |
 | `ml` | `/ml-review`, the `ml-reviewer` agent, `rules/ml.md` | Review a change for ML and IR correctness: numerics, leakage, metrics, sampling and evaluation claims |
 | `research` | `/paper-survey`, the `paper-scout` agent, `rules/research.md` | Survey the literature and verify every reference against arXiv, Crossref, OpenAlex or Semantic Scholar before a note may cite it |
-| `evaluation` | `/evaluation-design`, the `evaluation-auditor` agent, `rules/evaluation.md` | Design an offline evaluation before results are seen, have the user lock it, audit it with a read-only agent, and compare runs with paired tests and intervals |
+| `evaluation` | `/evaluation-design`, the `evaluation-auditor` agent, `rules/evaluation.md` | Design an offline evaluation before results are seen, have the user lock it, audit it with a read-only agent, compare runs with paired tests and intervals, and measure a model judge against human labels (PPI++) |
 | `knowledge` | `/knowledge-maintenance` | Audit an Obsidian vault with a read-only script and apply only the fixes you approve |
 
 Every skill runs only when you call it (`disable-model-invocation: true`). The agents are read-only: none can edit files or run commands.
@@ -45,7 +45,7 @@ The installer prints this for the bundles you choose; it does not change setting
   ```
 
   It keeps its state in `.paper-survey/` in the project (ignored by git) and writes notes to `docs/papers` or the folder you name.
-- `evaluation` compares runs with `ir-measures` and SciPy, which its scripts import from the project's environment: `uv add --dev ir-measures scipy`. Keep the confirm split's judgements outside the repository, deny Claude reading them as `rules/ml.md` shows, and run the lock and the confirmation in your own terminal; the scripts refuse to inside Claude Code.
+- `evaluation` compares runs with `ir-measures` and SciPy, and checks a judge with NumPy and SciPy, which its scripts import from the project's environment: `uv add --dev ir-measures scipy` (SciPy brings NumPy). Keep the confirm split's judgements outside the repository, deny Claude reading them as `rules/ml.md` shows, and run the lock and the confirmation in your own terminal; the scripts refuse to inside Claude Code.
 - `knowledge` expects to run from the root of an Obsidian vault and never reads `.obsidian/`.
 - `ml` asks you to keep the test split out of Claude's reach; `rules/ml.md` shows the two settings that enforce it, since a rule alone is only guidance.
 
@@ -55,7 +55,7 @@ A skill or agent changes what Claude may do, so read these files as you would re
 
 - `allowed-tools` in a skill pre-approves commands. Here, `paper-survey`, `knowledge-maintenance` and `evaluation-design` use it, each for its own script and nothing else (`evaluation-design` only for reading a protocol's status).
 - `hooks` in a skill run outside the sandbox with your access. Here, only `paper-survey` has one: a Stop hook that keeps a session from ending while a note cites a reference its database record does not support.
-- The scripts use only the Python standard library, except `evaluation`'s run comparison, which also needs `ir-measures` and SciPy.
+- The scripts use only the Python standard library, except `evaluation`'s run comparison and judge check, which also need `ir-measures`, SciPy and NumPy.
 - A folder with `.claude-plugin/plugin.json` under `.claude/skills/` is loaded as a plugin, with hooks and servers of its own. No bundle here contains one, and the checks fail if one appears.
 
 ## Layout
