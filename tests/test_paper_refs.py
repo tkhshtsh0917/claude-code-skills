@@ -265,7 +265,36 @@ class StopHookTest(unittest.TestCase):
 
             (project / "survey.md").write_text("see arXiv 2401.00001\n", encoding="utf-8")
             self.assertEqual(json.loads(self.run_hook(project, "abc-123"))["decision"], "block")
-            self.assertEqual(json.loads(state.read_text())["status"], "open")
+            self.assertEqual(json.loads(state.read_text())["status"], "complete")  # the hook writes nothing
+
+    def test_the_hook_neither_writes_nor_reads_through_planted_links(self) -> None:
+        # The hook runs outside the sandbox; a sandboxed command could plant these links.
+        with tempfile.TemporaryDirectory() as tmp:
+            project, victim = Path(tmp) / "project", Path(tmp) / "settings.json"
+            victim.write_text("{}", encoding="utf-8")
+            session = project / ".paper-survey" / "s1"
+            crafted = {"hooks": {"x": 1}, "notes_dir": str(project), "survey_note": "s.md", "status": "complete"}
+            save_json(session / "state.json", crafted)
+            (project / "new.md").write_text("a note\n", encoding="utf-8")
+            (session / "state.json.tmp").symlink_to(victim)
+            self.assertEqual(json.loads(self.run_hook(project, "s1"))["decision"], "block")
+            self.assertEqual(victim.read_text(encoding="utf-8"), "{}")
+
+            (session / "state.json").unlink()
+            (session / "state.json").symlink_to(victim)
+            self.assertIn("symbolic link", json.loads(self.run_hook(project, "s1"))["reason"])
+            self.assertEqual(victim.read_text(encoding="utf-8"), "{}")
+
+    def test_saving_replaces_a_link_instead_of_writing_through_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            victim, path = Path(tmp) / "victim.json", Path(tmp) / "state.json"
+            victim.write_text("{}", encoding="utf-8")
+            path.symlink_to(victim)
+
+            save_json(path, {"status": "open"})
+
+            self.assertEqual(victim.read_text(encoding="utf-8"), "{}")
+            self.assertFalse(path.is_symlink())
 
     def test_damaged_state_blocks_and_can_still_be_abandoned(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

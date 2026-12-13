@@ -113,6 +113,9 @@ def cmd_abandon(args: argparse.Namespace) -> int:
 def stop_hook() -> int:
     """Block the end of the turn while the session's survey does not pass the check.
 
+    The hook runs outside the sandbox, so it only reads: it writes no file, and it
+    refuses to read the survey's state through a symbolic link, since a sandboxed
+    command could plant one to point it at a file of the user's.
     A survey that passed earlier is checked again, so a later edit to a note
     is caught too. Only ``abandon`` ends the checking. If the state cannot be
     read, the stop is blocked as well: an unreadable verifier is not a pass.
@@ -126,18 +129,17 @@ def stop_hook() -> int:
         directory = state_dir(project, str(event.get("session_id", "")))
     except (ValueError, AttributeError):
         return 0  # not a hook event with a usable session id: no survey to look for
-    if not (directory / "state.json").exists():
+    if not (directory / "state.json").exists() and not (directory / "state.json").is_symlink():
         return 0
 
+    linked = _linked(project, directory)
     try:
-        state = load_json(directory / "state.json")
-        if state.get("status") == "abandoned":
+        state = {} if linked else load_json(directory / "state.json")
+        if not linked and state.get("status") == "abandoned":
             return 0
-        if not (directory / "resolved.json").exists() and not _notes_written(state):
+        if not linked and not (directory / "resolved.json").exists() and not _notes_written(state):
             return 0
-        problems = _problems(directory, state)
-        if bool(problems) != (state.get("status") == "open"):
-            save_json(directory / "state.json", dict(state, status="open" if problems else "complete"))
+        problems = linked or _problems(directory, state)
     except Exception as exc:  # damaged state or notes that cannot be read
         problems = [f"the survey's state could not be checked ({type(exc).__name__}: {exc})"]
     if not problems:
@@ -148,6 +150,16 @@ def stop_hook() -> int:
     reason += " `refs.py abandon` and report the survey as incomplete."
     print(json.dumps({"decision": "block", "reason": reason}))
     return 0
+
+
+def _linked(project: Path, directory: Path) -> list[str]:
+    """The survey's state folders and files that are symbolic links, as problems to report."""
+    paths = (project / ".paper-survey", directory, directory / "state.json", directory / "resolved.json")
+    return [
+        f"{path} is a symbolic link; the hook does not follow links, so remove it"
+        for path in paths
+        if path.is_symlink()
+    ]
 
 
 def _still_open(directory: Path) -> bool:
