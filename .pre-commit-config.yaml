@@ -1,0 +1,24 @@
+# Local hooks only: no hook code is downloaded from other repositories.
+# The tools they call are pinned in mise.toml. Install with `mise run setup`.
+repos:
+  - repo: local
+    hooks:
+      - id: secrets
+        name: secrets in staged changes (betterleaks)
+        entry: betterleaks git --pre-commit --staged --redact .
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: personal-or-secret-files
+        name: personal settings, .env files and keys stay out of git
+        entry: these files are personal or hold secrets; remove them from the commit
+        language: fail
+        files: '(^|/)(\.claude/settings\.local\.json|\.claude/settings\.json\.bak-[^/]+|\.cache/huggingface/(token|stored_tokens)|CLAUDE\.local\.md|\.env(\.(?!example$|sample$)[^/]+)?|[^/]+\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)(?![^/]*\.pub$)[^/]*)$'
+
+      - id: tests
+        name: tests of the bundles and the installer
+        entry: python3 -I -m unittest discover -s tests -t . -q
+        language: system
+        pass_filenames: false
+        files: '^(bundles/|tools/|tests/|\.github/|\.pre-commit-config\.yaml$)'

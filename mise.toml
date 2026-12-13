@@ -1,0 +1,20 @@
+# Tools for this repository, pinned so every machine runs the same versions.
+# First use: `mise trust` (mise refuses to load an untrusted config), then
+# `mise install` and `mise run setup`.
+
+[tools]
+uv = "0.13.13"
+betterleaks = "1.10.1"
+pre-commit = "4.7.0"
+
+[tasks.setup]
+description = "Install the git pre-commit hook (once per clone)"
+run = "pre-commit install"
+
+[tasks.secrets]
+description = "Scan the git history for committed secrets (values are redacted in the output)"
+run = "betterleaks git --redact ."
+
+[tasks.check]
+description = "Run every check: secrets, file names, formatting, lint, bundles, front matter, types and tests"
+run = "tools/check.sh"
