@@ -55,6 +55,13 @@ class ManifestTest(unittest.TestCase):
 
         self.assertIn("loads the folder as a plugin", found)
 
+    def test_a_symbolic_link_in_a_bundle_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = bundle(Path(tmp), MANIFEST, ("skills/demo/SKILL.md",))
+            (path / "skills" / "other").symlink_to(path / "skills" / "demo")
+
+            self.assertIn("symbolic link", "\n".join(problems(path)))
+
     def test_a_broken_bundle_stops_the_listing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bundle(Path(tmp), {"scopes": ["project"]})

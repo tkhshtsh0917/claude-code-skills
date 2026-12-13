@@ -74,6 +74,8 @@ def _unexpected_files(path: Path) -> list[str]:
              if entry.name not in {"bundle.json", *CONTENTS}]  # fmt: skip
     found += [f"{entry}: a plugin manifest under .claude/skills/ loads the folder as a plugin"
               for entry in sorted(path.rglob(".claude-plugin"))]  # fmt: skip
+    found += [f"{entry}: a symbolic link; the installer would not copy it" for entry in sorted(path.rglob("*"))
+              if entry.is_symlink()]  # fmt: skip
     return found
 
 

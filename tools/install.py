@@ -68,7 +68,7 @@ def install_project(repository: Path, chosen: list[Bundle], write: bool, upgrade
         notes.append(f"skip {repository / '.gitignore'} (it is a link; add the lines by hand)")
 
     if write:
-        notes += install_files.apply(copies) + update.apply(copies, extra, repository / ".claude", backup=False)
+        notes += update.apply(copies, extra, repository / ".claude", backup=False) + install_files.apply(copies)
         if ignores and not blocked:
             append_ignores(repository / ".gitignore", ignores)
     return notes
@@ -84,7 +84,7 @@ def install_user(claude_dir: Path, chosen: list[Bundle], write: bool, upgrade: b
         copies, extra, notes = update.plan(copies, root, chosen)
     notes = install_files.describe(copies) + update.describe(copies, extra) + notes
     if write:
-        notes += install_files.apply(copies) + update.apply(copies, extra, root, backup=True)
+        notes += update.apply(copies, extra, root, backup=True) + install_files.apply(copies)
     return notes
 
 

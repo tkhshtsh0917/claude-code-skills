@@ -106,6 +106,59 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual((backup / "skills/demo/SKILL.md").read_text(encoding="utf-8"), "old skill\n")
         self.assertEqual((backup / "skills/demo/scripts/gone.py").read_text(encoding="utf-8"), "old script\n")
 
+    def test_files_git_ignores_are_not_changed_in_a_project(self) -> None:
+        # git status does not show ignored files, so an update there could not be undone.
+        repository = self.project()
+        (repository / ".gitignore").write_text(".claude/agents/\n", encoding="utf-8")
+        git(repository, "rm", "-q", "--cached", ".claude/agents/demo-agent.md")
+        git(repository, "add", ".gitignore")
+        git(repository, "commit", "-qm", "ignore the agents")
+
+        with self.assertRaises(SystemExit) as raised:
+            install.install_project(repository, [self.demo], write=True, upgrade=True)
+
+        self.assertIn("not tracked by git", str(raised.exception))
+        self.assertEqual((repository / ".claude/agents/demo-agent.md").read_text(encoding="utf-8"), "old agent\n")
+
+    def test_nothing_is_removed_through_a_linked_skills_folder(self) -> None:
+        claude, elsewhere = self.root / "home" / ".claude", self.root / "dotfiles" / "skills"
+        write_tree(elsewhere, {k[len("skills/") :]: v for k, v in self.old.items() if k.startswith("skills/")})
+        claude.mkdir(parents=True)
+        (claude / "skills").symlink_to(elsewhere)
+
+        install.install_user(claude, [self.demo], write=True, upgrade=True)
+
+        self.assertTrue((elsewhere / "demo/scripts/gone.py").exists())
+        self.assertEqual((elsewhere / "demo/SKILL.md").read_text(encoding="utf-8"), "old skill\n")
+
+    def test_a_change_of_permissions_alone_is_brought_over(self) -> None:
+        claude = self.root / "home" / ".claude"
+        install.install_user(claude, [self.demo], write=True)
+        script = self.demo.path / "skills/demo/scripts/run.py"
+        script.chmod(0o755)
+
+        notes = install.install_user(claude, [self.demo], write=True, upgrade=True)
+
+        self.assertTrue(any(note.startswith("replace ") for note in notes))
+        self.assertEqual((claude / "skills/demo/scripts/run.py").stat().st_mode & 0o777, 0o755)
+
+    def test_two_updates_in_the_same_second_keep_separate_backups(self) -> None:
+        claude = self.root / "home" / ".claude"
+        write_tree(claude, self.old)
+        first = install.install_user(claude, [self.demo], write=True, upgrade=True)
+        (claude / "agents/demo-agent.md").write_text("changed again\n", encoding="utf-8")
+
+        second = install.install_user(claude, [self.demo], write=True, upgrade=True)
+
+        backups = [n for n in first + second if n.startswith("backup: ")]
+        self.assertEqual(len(set(backups)), 2)
+
+    def test_an_up_to_date_install_has_nothing_to_change(self) -> None:
+        claude = self.root / "home" / ".claude"
+        install.install_user(claude, [self.demo], write=True)
+
+        self.assertEqual(install.install_user(claude, [self.demo], write=False, upgrade=True), [])
+
 
 if __name__ == "__main__":
     unittest.main()

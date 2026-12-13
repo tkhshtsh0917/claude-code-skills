@@ -1,16 +1,17 @@
 """Bring installed bundles in line with this version (install.py --update).
 
 A bundle's skills and agents belong to the bundle: an old copy keeps the bugs later
-versions fixed. So an update replaces the skill and agent files that differ, adds the
-missing ones and removes files in a bundle's skill folders that the bundle no longer
-ships. Rules are left alone, since a project trims them: those that differ are listed
+versions fixed. So an update replaces the skill and agent files whose content or
+permissions differ, adds the missing ones and removes files in a bundle's skill folders
+that the bundle no longer ships. A skill or agent of yours with the same name as a
+bundle's is treated as the bundle's. Nothing is written or removed through a link. Rules are left alone, since a project trims them: those that differ are listed
 to compare by hand. Skills and agents a bundle dropped (its ``retired`` list) are
 reported, not removed.
 
-In a project the update needs a git checkout with no uncommitted changes in the files
-it touches, so ``git diff`` shows every change. ``~/.claude`` is usually no git
-checkout, so there every file replaced or removed is first copied to a backup folder
-beside it.
+In a project the update needs every file it changes to be tracked by git and
+unchanged, so ``git diff`` shows every change and can undo it. ``~/.claude`` is usually
+no git checkout, so there every file replaced or removed is first copied to a new
+backup folder beside it (beside the real folder, if ``~/.claude`` is a link).
 """
 
 from __future__ import annotations
@@ -32,12 +33,15 @@ def plan(
     copies: list[install_files.Copy], claude_dir: Path, chosen: list[Bundle]
 ) -> tuple[list[install_files.Copy], list[Path], list[str]]:
     """Mark the skill and agent files that differ for replacement; list extra files and retired entries."""
-    marked = [_replace(c) if c.action == "conflict" and _owned(c.target, claude_dir) else c for c in copies]
+    marked = [_replace(c) if _stale(c, claude_dir) else c for c in copies]
     shipped = {c.target for c in copies}
     extra = []
     for folder in _skill_folders(claude_dir, chosen):
-        present = folder.rglob("*") if folder.is_dir() and not folder.is_symlink() else []
-        extra += sorted(p for p in present if p.is_file() and p not in shipped and not install_files.skipped(p))
+        if install_files.through_link(claude_dir, folder.relative_to(claude_dir)) or not folder.is_dir():
+            continue  # nothing is written or removed through a link, as when installing
+        present = folder.rglob("*")
+        extra += sorted(p for p in present if (p.is_file() or p.is_symlink()) and p not in shipped
+                        and not install_files.skipped(p))  # fmt: skip
     retired = [
         f"{claude_dir / entry} was dropped from the {b.name} bundle; remove it unless you still want it"
         for b in chosen for entry in b.retired if (claude_dir / entry).exists()
@@ -50,12 +54,16 @@ def touched(copies: list[install_files.Copy], extra: list[Path]) -> list[Path]:
 
 
 def git_problems(repository: Path, paths: list[Path]) -> list[str]:
-    """Reasons an update in ``repository`` cannot be reviewed and undone with git; empty when it can."""
+    """Reasons an update in ``repository`` cannot be reviewed and undone with git; empty when it can.
+
+    Every file it would change must be tracked (not ignored, not new) and unchanged.
+    """
     if not paths:
         return []
-    command = ["git", "-C", str(repository), "status", "--porcelain", "--", *map(str, paths)]
+    names = [str(path.relative_to(repository)) for path in paths]
     try:
-        status = subprocess.run(command, capture_output=True, text=True)
+        status = _git(repository, "status", "--porcelain", "--", *names)
+        tracked = set(_git(repository, "ls-files", "-z", "--", *names).stdout.split("\0"))
     except OSError:
         return ["git is not available; --update in a project needs it, so the changes can be reviewed and undone"]
     if status.returncode != 0:
@@ -63,7 +71,14 @@ def git_problems(repository: Path, paths: list[Path]) -> list[str]:
     if status.stdout.strip():
         first = status.stdout.strip().splitlines()[0][3:]
         return [f"{first} has uncommitted or untracked changes; commit or discard them first"]
+    untracked = [name for name in names if name not in tracked]
+    if untracked:
+        return [f"{untracked[0]} is not tracked by git (ignored or never committed), so the change could not be undone"]
     return []
+
+
+def _git(repository: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", "-C", str(repository), *args], capture_output=True, text=True)
 
 
 def describe(copies: list[install_files.Copy], extra: list[Path]) -> list[str]:
@@ -72,7 +87,7 @@ def describe(copies: list[install_files.Copy], extra: list[Path]) -> list[str]:
 
 def apply(copies: list[install_files.Copy], extra: list[Path], claude_dir: Path, backup: bool) -> list[str]:
     """Replace the marked files and remove the extra ones, never through a link; back them up first if asked."""
-    saved = _back_up(claude_dir, touched(copies, extra)) if backup else None
+    saved = _back_up(claude_dir, touched(copies, extra)) if backup else None  # before anything changes
     for copy in copies:
         if copy.action != "replace":
             continue
@@ -84,6 +99,8 @@ def apply(copies: list[install_files.Copy], extra: list[Path], claude_dir: Path,
         os.chmod(tmp, copy.source.stat().st_mode & 0o777)
         os.replace(tmp, copy.target)  # replaces the name itself, never a file a link points to
     for path in extra:
+        if install_files.through_link(claude_dir, path.parent.relative_to(claude_dir)):
+            raise RuntimeError(f"{path.parent} became a link; stopped before removing {path.name}")
         path.unlink()
     return [f"backup: {saved}"] if saved else []
 
@@ -93,12 +110,11 @@ def _back_up(claude_dir: Path, paths: list[Path]) -> Path | None:
     if not paths:
         return None
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    folder = claude_dir.with_name(f"{claude_dir.name}.bundles-backup-{stamp}")
-    folder.mkdir()  # fails if it exists: never mixes two backups
+    folder = Path(tempfile.mkdtemp(prefix=f"{claude_dir.name}.bundles-backup-{stamp}-", dir=str(claude_dir.parent)))
     for path in paths:
         target = folder / path.relative_to(claude_dir)
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, target)
+        shutil.copy2(path, target, follow_symlinks=False)  # a link is kept as a link, not as what it points to
     return folder
 
 
@@ -112,8 +128,12 @@ def _skill_folders(claude_dir: Path, chosen: list[Bundle]) -> list[Path]:
     ]
 
 
-def _owned(target: Path, claude_dir: Path) -> bool:
-    return target.relative_to(claude_dir).parts[0] in OWNED
+def _stale(copy: install_files.Copy, claude_dir: Path) -> bool:
+    """A skill or agent file whose content or permissions differ from the bundle's."""
+    if copy.target.relative_to(claude_dir).parts[0] not in OWNED or not copy.target.is_file():
+        return False
+    differs = copy.action == "conflict"
+    return differs or (copy.action == "same" and copy.source.stat().st_mode != copy.target.stat().st_mode)
 
 
 def _replace(copy: install_files.Copy) -> install_files.Copy:
