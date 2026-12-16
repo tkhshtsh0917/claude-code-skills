@@ -285,6 +285,20 @@ class StopHookTest(unittest.TestCase):
             self.assertIn("symbolic link", json.loads(self.run_hook(project, "s1"))["reason"])
             self.assertEqual(victim.read_text(encoding="utf-8"), "{}")
 
+    def test_the_hook_does_not_read_notes_through_links(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project, elsewhere = Path(tmp) / "project", Path(tmp) / "private.md"
+            elsewhere.write_text("[[QA-sentinel]]\n", encoding="utf-8")
+            state = project / ".paper-survey" / "s1" / "state.json"
+            save_json(state, {"notes_dir": str(project), "survey_note": "survey.md", "status": "complete"})
+            save_json(state.with_name("resolved.json"), [])
+            (project / "survey.md").symlink_to(elsewhere)
+
+            reason = json.loads(self.run_hook(project, "s1"))["reason"]
+
+            self.assertIn("symbolic link", reason)
+            self.assertNotIn("QA-sentinel", reason)
+
     def test_saving_replaces_a_link_instead_of_writing_through_it(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             victim, path = Path(tmp) / "victim.json", Path(tmp) / "state.json"

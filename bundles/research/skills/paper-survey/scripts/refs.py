@@ -141,7 +141,7 @@ def stop_hook() -> int:
             return 0
         problems = linked or _problems(directory, state)
     except Exception as exc:  # damaged state or notes that cannot be read
-        problems = [f"the survey's state could not be checked ({type(exc).__name__}: {exc})"]
+        problems = [f"the survey's state could not be checked ({type(exc).__name__})"]  # no content in the message
     if not problems:
         return 0
 

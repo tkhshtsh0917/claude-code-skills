@@ -141,16 +141,22 @@ def _identifiers(text: str) -> set[str]:
 def check(state: dict[str, Any], resolved: list[dict[str, Any]]) -> list[str]:
     """Return every problem that keeps the survey from being complete."""
     notes_dir = Path(state["notes_dir"])
+    if notes_dir.is_symlink():
+        return [f"{notes_dir} has become a symbolic link; the check does not follow links"]
     accepted = [(r, name) for r, name in zip(resolved, note_names(resolved)) if name]
     known = set().union(*(_identifiers(json.dumps(r["found"])) for r, _ in accepted)) if accepted else set()
     problems: list[str] = []
     for result, name in accepted:
         problems += _check_note(notes_dir / name, result, known)
 
+    if Path(state["survey_note"]).name != state["survey_note"] or state["survey_note"] in ("", ".", ".."):
+        return problems + ["the survey note in the state is not a plain file name"]
     survey = notes_dir / state["survey_note"]
-    if not survey.exists():
+    if not survey.exists() and not survey.is_symlink():
         return problems + [f"missing survey note {survey}"]
-    text = survey.read_text(encoding="utf-8")
+    text, refused = _read_note(survey)
+    if refused:
+        return problems + [refused]
     return problems + _check_survey(survey.name, text, {name[: -len(".md")] for _, name in accepted}, notes_dir, known)
 
 
@@ -168,9 +174,11 @@ def _check_survey(name: str, text: str, papers: set[str], notes_dir: Path, known
 
 
 def _check_note(path: Path, result: dict[str, Any], known: set[str]) -> list[str]:
-    if not path.exists():
+    if not path.exists() and not path.is_symlink():
         return [f"missing note {path.name} for {result['found']['title']!r}"]
-    text = path.read_text(encoding="utf-8")
+    text, refused = _read_note(path)
+    if refused:
+        return [refused]
     meta = parse_front_matter(text)
     problems = [
         f"{path.name}: {key} differs from the database record"
@@ -183,3 +191,17 @@ def _check_note(path: Path, result: dict[str, Any], known: set[str]) -> list[str
         problems.append(f"{path.name}: TODO left in the note")
     problems += [f"{path.name}: unverified identifier {i}" for i in sorted(_identifiers(text) - known)]
     return problems
+
+
+def _read_note(path: Path) -> tuple[str, str]:
+    """The text of a note in the notes folder itself, or why it was not read.
+
+    A note that is a symbolic link is not opened: its content could come from any file and
+    would end up in the hook's message. Nor is a note that is not UTF-8 text.
+    """
+    if path.is_symlink() or not path.is_file():
+        return "", f"{path.name} is a symbolic link or not a regular file; the check does not follow links"
+    try:
+        return path.read_text(encoding="utf-8"), ""
+    except (OSError, UnicodeDecodeError) as exc:
+        return "", f"{path.name} could not be read ({type(exc).__name__})"
