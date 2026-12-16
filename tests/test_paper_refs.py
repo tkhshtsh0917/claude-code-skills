@@ -195,6 +195,14 @@ class CheckTest(unittest.TestCase):
         self.assertIn("[[2025-ghost-paper]] looks like a paper note but was not verified", problems)
         self.assertIn("link [[glossary]] has no note", problems)
 
+    def test_a_paper_note_must_keep_the_scouts_reading_depth_and_link_only_verified_papers(self) -> None:
+        self.write_complete_survey()
+        self.result["cited"] = {**self.result.get("cited", {}), "read_depth": "snippet"}
+        self.note.write_text(self.note.read_text(encoding="utf-8") + "See [[2024-other-unverified]].\n")
+        problems = " | ".join(check(self.state, [self.result]))
+        self.assertIn("read_depth is full, but the scout read snippet", problems)
+        self.assertIn("[[2024-other-unverified]] looks like a paper note but was not verified", problems)
+
     def test_survey_must_link_every_verified_paper(self) -> None:
         self.write_complete_survey()
         (self.notes / "survey.md").write_text("", encoding="utf-8")

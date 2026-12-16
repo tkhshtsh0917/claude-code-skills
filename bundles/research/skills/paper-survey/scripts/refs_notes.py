@@ -145,9 +145,10 @@ def check(state: dict[str, Any], resolved: list[dict[str, Any]]) -> list[str]:
         return [f"{notes_dir} has become a symbolic link; the check does not follow links"]
     accepted = [(r, name) for r, name in zip(resolved, note_names(resolved)) if name]
     known = set().union(*(_identifiers(json.dumps(r["found"])) for r, _ in accepted)) if accepted else set()
+    papers = {name[: -len(".md")] for _, name in accepted}
     problems: list[str] = []
     for result, name in accepted:
-        problems += _check_note(notes_dir / name, result, known)
+        problems += _check_note(notes_dir / name, result, known, papers)
 
     if Path(state["survey_note"]).name != state["survey_note"] or state["survey_note"] in ("", ".", ".."):
         return problems + ["the survey note in the state is not a plain file name"]
@@ -157,7 +158,7 @@ def check(state: dict[str, Any], resolved: list[dict[str, Any]]) -> list[str]:
     text, refused = _read_note(survey)
     if refused:
         return problems + [refused]
-    return problems + _check_survey(survey.name, text, {name[: -len(".md")] for _, name in accepted}, notes_dir, known)
+    return problems + _check_survey(survey.name, text, papers, notes_dir, known)
 
 
 def _check_survey(name: str, text: str, papers: set[str], notes_dir: Path, known: set[str]) -> list[str]:
@@ -165,15 +166,24 @@ def _check_survey(name: str, text: str, papers: set[str], notes_dir: Path, known
     links = {link.strip() for link in _WIKILINK.findall(text)}
     others = {path.stem for path in notes_dir.glob("*.md")}
     problems = [f"{name}: no link to the verified paper note [[{paper}]]" for paper in sorted(papers - links)]
+    problems += _unverified_papers(name, text, papers)
     for link in sorted(links - papers):
-        if _PAPER_NOTE.match(link):
-            problems.append(f"{name}: [[{link}]] looks like a paper note but was not verified in this survey")
-        elif link not in others:
+        if not _PAPER_NOTE.match(link) and link not in others:
             problems.append(f"{name}: link [[{link}]] has no note")
     return problems + [f"{name}: unverified identifier {i}" for i in sorted(_identifiers(text) - known)]
 
 
-def _check_note(path: Path, result: dict[str, Any], known: set[str]) -> list[str]:
+def _unverified_papers(name: str, text: str, papers: set[str]) -> list[str]:
+    """Links in ``text`` shaped like paper notes that were not verified in this survey."""
+    links = {link.strip() for link in _WIKILINK.findall(text)}
+    return [
+        f"{name}: [[{link}]] looks like a paper note but was not verified in this survey"
+        for link in sorted(links - papers)
+        if _PAPER_NOTE.match(link)
+    ]
+
+
+def _check_note(path: Path, result: dict[str, Any], known: set[str], papers: set[str]) -> list[str]:
     if not path.exists() and not path.is_symlink():
         return [f"missing note {path.name} for {result['found']['title']!r}"]
     text, refused = _read_note(path)
@@ -185,8 +195,12 @@ def _check_note(path: Path, result: dict[str, Any], known: set[str]) -> list[str
         for key, value in record_fields(result).items()
         if meta.get(key) != value
     ]
+    scouted = (result.get("cited") or {}).get("read_depth")
     if meta.get("read_depth") not in READ_DEPTHS:
         problems.append(f"{path.name}: read_depth must be one of {', '.join(READ_DEPTHS)}")
+    elif scouted in READ_DEPTHS and meta.get("read_depth") != scouted:
+        problems.append(f"{path.name}: read_depth is {meta.get('read_depth')}, but the scout read {scouted}")
+    problems += _unverified_papers(path.name, text, papers)
     if "TODO" in text:
         problems.append(f"{path.name}: TODO left in the note")
     problems += [f"{path.name}: unverified identifier {i}" for i in sorted(_identifiers(text) - known)]
