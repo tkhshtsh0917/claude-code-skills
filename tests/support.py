@@ -15,3 +15,6 @@ def importable(directory: Path) -> None:
     """Let the tests import modules from ``directory``."""
     if str(directory) not in sys.path:
         sys.path.insert(0, str(directory))
+
+
+PERFORMANCE_SCRIPTS = BUNDLES / "performance" / "skills" / "performance-analysis" / "scripts"

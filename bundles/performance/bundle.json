@@ -1,0 +1,5 @@
+{
+  "description": "Performance analysis that measures before it proposes: timing and profiling scripts, a read-only analyst, and a before/after comparison under a rule set in advance.",
+  "scopes": ["project"],
+  "gitignore": [".performance/"]
+}
