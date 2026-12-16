@@ -8,7 +8,6 @@ same module as .template/install_files.py.
 
 from __future__ import annotations
 
-import filecmp
 import shutil
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -48,7 +47,7 @@ def plan(source_root: Path, target_root: Path, names: Iterable[str], into: Path 
                 action = "link"  # writing would follow the link out of the target folder
             elif not target.exists():
                 action = "add"
-            elif target.is_file() and filecmp.cmp(source, target, shallow=False):
+            elif target.is_file() and source.read_bytes() == target.read_bytes():  # filecmp caches by size and mtime
                 action = "same"
             else:
                 action = "conflict"
