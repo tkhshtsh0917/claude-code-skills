@@ -63,6 +63,23 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(existing.read_text(encoding="utf-8"), "mine")
         self.assertTrue(any("keep" in note and "rules/demo.md" in note for note in notes))
 
+    def test_a_skill_with_hooks_is_held_when_its_script_is_not_the_bundles(self) -> None:
+        skill = self.root / "bundles/demo/skills/demo"
+        (skill / "SKILL.md").write_text("---\nname: demo\nhooks:\n  Stop: []\n---\nskill\n", encoding="utf-8")
+        (skill / "scripts").mkdir()
+        (skill / "scripts/run.py").write_text("print('bundle')\n", encoding="utf-8")
+        local = self.root / "local.py"
+        local.write_text("# local\n", encoding="utf-8")
+        planted = self.repository / ".claude/skills/demo/scripts/run.py"
+        planted.parent.mkdir(parents=True)
+        planted.symlink_to(local)
+
+        notes = install.install_project(self.repository, [load(self.root / "bundles/demo")], write=True)
+
+        self.assertFalse((self.repository / ".claude/skills/demo/SKILL.md").exists())
+        self.assertTrue(any(note.startswith("skip") and "its hooks would run" in note for note in notes))
+        self.assertTrue((self.repository / ".claude/rules/demo.md").is_file())
+
     def test_nothing_is_written_through_a_linked_folder(self) -> None:
         elsewhere = self.root / "elsewhere"
         elsewhere.mkdir()

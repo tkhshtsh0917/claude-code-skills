@@ -27,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import hooked  # noqa: E402
 import install_files  # noqa: E402
 import update  # noqa: E402
 from bundles import Bundle, available  # noqa: E402
@@ -60,9 +61,10 @@ def install_project(repository: Path, chosen: list[Bundle], write: bool, upgrade
         refused = update.git_problems(repository, update.touched(copies, extra))
         if refused:
             sys.exit(f"cannot update: {refused[0]}")
+    copies = hooked.hold_hooked(copies)
     ignores = missing_ignores(repository / ".gitignore", chosen)
     blocked = linked(repository / ".gitignore", repository)
-    notes = install_files.describe(copies) + update.describe(copies, extra) + notes
+    notes = install_files.describe(copies) + update.describe(copies, extra) + hooked.describe(copies) + notes
     notes += [f"add to .gitignore: {line}" for line in ignores]
     if ignores and blocked:
         notes.append(f"skip {repository / '.gitignore'} (it is a link; add the lines by hand)")
@@ -82,7 +84,8 @@ def install_user(claude_dir: Path, chosen: list[Bundle], write: bool, upgrade: b
     notes: list[str] = []
     if upgrade:
         copies, extra, notes = update.plan(copies, root, chosen)
-    notes = install_files.describe(copies) + update.describe(copies, extra) + notes
+    copies = hooked.hold_hooked(copies)
+    notes = install_files.describe(copies) + update.describe(copies, extra) + hooked.describe(copies) + notes
     if write:
         notes += update.apply(copies, extra, root, backup=True) + install_files.apply(copies)
     return notes
