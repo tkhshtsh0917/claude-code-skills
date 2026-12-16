@@ -106,7 +106,7 @@ def as_json(mode: str, protocol: dict[str, Any], result: dict[str, Any], qrels_n
         name: {**vars(pair), "p_adjusted": result["adjusted"][name], "decision": result["decisions"][name]}
         for name, pair in result["pairs"].items()
     }
-    return _finite(
+    return finite(
         {
             "mode": mode,
             "qrels": {"file": qrels_name, "queries": len(qrels.query_ids), "without_relevant": qrels.without_relevant},
@@ -122,12 +122,12 @@ def as_json(mode: str, protocol: dict[str, Any], result: dict[str, Any], qrels_n
     )
 
 
-def _finite(value: Any) -> Any:
+def finite(value: Any) -> Any:
     """``value`` with NaN and infinities replaced by None, which JSON can hold."""
     if isinstance(value, float):
         return value if math.isfinite(value) else None
     if isinstance(value, dict):
-        return {key: _finite(item) for key, item in value.items()}
+        return {key: finite(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_finite(item) for item in value]
+        return [finite(item) for item in value]
     return value

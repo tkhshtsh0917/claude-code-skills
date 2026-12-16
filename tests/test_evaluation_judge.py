@@ -132,6 +132,19 @@ class InputTest(unittest.TestCase):
         self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["labelled"], 4)
         self.assertNotEqual(second.returncode, 0)
 
+    def test_undefined_numbers_are_written_as_null(self) -> None:
+        labelled = write(self.root / "l.csv", "item,human,judge", ["a,1,1", "b,1,1"])
+        unlabelled = write(self.root / "u.csv", "item,judge", ["c,1", "d,1"])
+        out = self.root / "result.json"
+        command = [sys.executable, "-I", str(EVALUATION_SCRIPTS / "judge_agreement.py"), str(labelled), str(unlabelled)]
+
+        done = subprocess.run([*command, "--json", str(out)], capture_output=True, text=True)
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        text = out.read_text(encoding="utf-8")
+        self.assertNotIn("NaN", text)
+        self.assertIsNone(json.loads(text)["kappa"])
+
 
 if __name__ == "__main__":
     unittest.main()

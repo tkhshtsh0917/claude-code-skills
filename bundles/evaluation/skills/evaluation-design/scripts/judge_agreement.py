@@ -32,6 +32,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from compare_report import finite  # noqa: E402
 from judge_stats import Estimate, confusion, corrected_mean, kappa, wilson  # noqa: E402
 
 MIN_LABELLED = 100  # below this, intervals came out too narrow in simulation
@@ -141,8 +142,11 @@ def main() -> None:
         sys.exit(str(exc))
     print(report(result))
     if args.json:
-        with args.json.open("x", encoding="utf-8") as handle:  # never replace an earlier result
-            json.dump(result, handle, indent=2)
+        try:
+            with args.json.open("x", encoding="utf-8") as handle:  # never replace an earlier result
+                json.dump(finite(result), handle, indent=2, allow_nan=False)  # undefined values as null
+        except FileExistsError:
+            sys.exit(f"{args.json} exists; give a new file for --json")
 
 
 if __name__ == "__main__":
