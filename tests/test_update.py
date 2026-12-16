@@ -102,7 +102,7 @@ class UpdateTest(unittest.TestCase):
 
         self.assert_updated(claude)
         backup = Path(next(note for note in notes if note.startswith("backup: "))[len("backup: ") :])
-        self.assertEqual(backup.parent, claude.parent)
+        self.assertEqual(backup.parent.resolve(), claude.parent.resolve())  # /var is /private/var on macOS
         self.assertEqual((backup / "skills/demo/SKILL.md").read_text(encoding="utf-8"), "old skill\n")
         self.assertEqual((backup / "skills/demo/scripts/gone.py").read_text(encoding="utf-8"), "old script\n")
 
@@ -141,6 +141,30 @@ class UpdateTest(unittest.TestCase):
 
         self.assertTrue(any(note.startswith("replace ") for note in notes))
         self.assertEqual((claude / "skills/demo/scripts/run.py").stat().st_mode & 0o777, 0o755)
+
+    def test_a_file_only_its_owner_can_read_stays_that_way(self) -> None:
+        claude = self.root / "home" / ".claude"
+        install.install_user(claude, [self.demo], write=True)
+        installed = claude / "skills/demo/SKILL.md"
+        installed.chmod(0o600)
+        installed.write_text("old skill\n", encoding="utf-8")
+
+        install.install_user(claude, [self.demo], write=True, upgrade=True)
+
+        self.assertEqual(installed.stat().st_mode & 0o777, 0o600)
+        self.assertNotEqual(installed.read_text(encoding="utf-8"), "old skill\n")
+        self.assertEqual(install.install_user(claude, [self.demo], write=False, upgrade=True), [])
+
+    def test_edits_git_was_told_to_ignore_stop_a_project_update(self) -> None:
+        repository = self.project()
+        git(repository, "update-index", "--skip-worktree", ".claude/agents/demo-agent.md")
+        (repository / ".claude/agents/demo-agent.md").write_text("local fix\n", encoding="utf-8")
+
+        with self.assertRaises(SystemExit) as raised:
+            install.install_project(repository, [self.demo], write=True, upgrade=True)
+
+        self.assertIn("skip-worktree", str(raised.exception))
+        self.assertEqual((repository / ".claude/agents/demo-agent.md").read_text(encoding="utf-8"), "local fix\n")
 
     def test_two_updates_in_the_same_second_keep_separate_backups(self) -> None:
         claude = self.root / "home" / ".claude"

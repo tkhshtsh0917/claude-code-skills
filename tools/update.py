@@ -63,7 +63,7 @@ def git_problems(repository: Path, paths: list[Path]) -> list[str]:
     names = [str(path.relative_to(repository)) for path in paths]
     try:
         status = _git(repository, "status", "--porcelain", "--", *names)
-        tracked = set(_git(repository, "ls-files", "-z", "--", *names).stdout.split("\0"))
+        entries = [e for e in _git(repository, "ls-files", "-v", "-z", "--", *names).stdout.split("\0") if e]
     except OSError:
         return ["git is not available; --update in a project needs it, so the changes can be reviewed and undone"]
     if status.returncode != 0:
@@ -71,6 +71,10 @@ def git_problems(repository: Path, paths: list[Path]) -> list[str]:
     if status.stdout.strip():
         first = status.stdout.strip().splitlines()[0][3:]
         return [f"{first} has uncommitted or untracked changes; commit or discard them first"]
+    hidden = [entry[2:] for entry in entries if entry[:1].islower() or entry[:1] == "S"]
+    if hidden:  # assume-unchanged (lower-case tag) or skip-worktree (S): git hides their local edits
+        return [f"{hidden[0]} is marked assume-unchanged or skip-worktree, so git cannot show its local edits"]
+    tracked = {entry[2:] for entry in entries}
     untracked = [name for name in names if name not in tracked]
     if untracked:
         return [f"{untracked[0]} is not tracked by git (ignored or never committed), so the change could not be undone"]
@@ -96,7 +100,7 @@ def apply(copies: list[install_files.Copy], extra: list[Path], claude_dir: Path,
         fd, tmp = tempfile.mkstemp(dir=str(copy.target.parent), prefix=".update-")
         with os.fdopen(fd, "wb") as handle:
             handle.write(copy.source.read_bytes())
-        os.chmod(tmp, copy.source.stat().st_mode & 0o777)
+        os.chmod(tmp, _mode(copy))
         os.replace(tmp, copy.target)  # replaces the name itself, never a file a link points to
     for path in extra:
         if install_files.through_link(claude_dir, path.parent.relative_to(claude_dir)):
@@ -133,7 +137,13 @@ def _stale(copy: install_files.Copy, claude_dir: Path) -> bool:
     if copy.target.relative_to(claude_dir).parts[0] not in OWNED or not copy.target.is_file():
         return False
     differs = copy.action == "conflict"
-    return differs or (copy.action == "same" and copy.source.stat().st_mode != copy.target.stat().st_mode)
+    return differs or (copy.action == "same" and _mode(copy) != copy.target.stat().st_mode & 0o777)
+
+
+def _mode(copy: install_files.Copy) -> int:
+    """The bundle's execute bits on the installed file's read and write bits, which are never widened."""
+    current = copy.target.stat().st_mode & 0o666 if copy.target.exists() else 0o644
+    return current | (copy.source.stat().st_mode & 0o111 & (current & 0o444) >> 2)  # execute only where readable
 
 
 def _replace(copy: install_files.Copy) -> install_files.Copy:
