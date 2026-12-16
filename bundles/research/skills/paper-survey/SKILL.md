@@ -11,7 +11,7 @@ hooks:
   Stop:
     - hooks:
         - type: command
-          command: 'python3 -I "${CLAUDE_PROJECT_DIR}/.claude/skills/paper-survey/scripts/refs.py" stop-hook || exit 1'
+          command: 'python3 -I "${CLAUDE_PROJECT_DIR}/.claude/skills/paper-survey/scripts/refs.py" stop-hook || echo "{\"decision\": \"block\", \"reason\": \"The paper survey check could not run (see the hook error). Tell the user; reinstall the research bundle, or end the session yourself.\"}"'
           timeout: 30
 ---
 
