@@ -25,7 +25,8 @@ from typing import Any, Callable
 from urllib.parse import unquote
 
 _LINK = re.compile(r"(!?)\[\[([^\]\n]+?)\]\]")
-_MD_LINK = re.compile(r"(!?)\[[^\]\n]*\]\(<?([^)\s>]+)>?(?:\s+\"[^\"\n]*\")?\)")
+# The destination may hold balanced parentheses, one level deep: [paper](NLP(2025).md).
+_MD_LINK = re.compile(r"(!?)\[[^\]\n]*\]\(<?((?:[^()\s>]|\([^()\s]*\))+)>?(?:\s+\"[^\"\n]*\")?\)")
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 _KEY = re.compile(r"^([A-Za-z0-9_-]+):", re.MULTILINE)

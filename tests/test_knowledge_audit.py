@@ -92,6 +92,13 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(report["notes"], 7)
         self.assertNotIn("Leaked Target", str(report))
 
+    def test_parentheses_in_a_link_destination_are_kept(self) -> None:
+        (self.vault / "NLP(2025).md").write_text("text\n", encoding="utf-8")
+        (self.vault / "Paren.md").write_text("[paper](NLP(2025).md)\n", encoding="utf-8")
+        report = audit(self.vault, [])
+        self.assertNotIn("NLP(2025", [b["target"] for b in report["broken_links"]])
+        self.assertNotIn("NLP(2025).md", report["orphans"])
+
     def test_refuses_a_folder_that_is_not_a_vault(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             command = [sys.executable, "-I", str(KNOWLEDGE_SCRIPTS / "knowledge_audit.py"), tmp]
