@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -85,9 +86,13 @@ class PairedStatsTest(unittest.TestCase):
         same = compare([0.5] * 6, [0.5] * 6, **self.options())
         self.assertEqual((same.p_value, same.ci_low, same.ci_high), (1.0, 0.0, 0.0))
 
-        shifted = compare([0.6] * 6, [0.5] * 6, **self.options("t"))
+        shifted = compare([0.6] * 6, [0.5] * 6, **self.options())
         self.assertAlmostEqual(shifted.p_value, 2 / 2**6)  # exact: only the two uniform sign patterns are as extreme
         self.assertEqual(shifted.ci_low, shifted.ci_high)
+
+        locked_t = compare([0.6] * 6, [0.5] * 6, **self.options("t"))  # not swapped for another test
+        self.assertTrue(math.isnan(locked_t.p_value))
+        self.assertIn("t test is undefined", locked_t.note)
 
     def test_fewer_than_two_queries_or_unequal_lengths_are_refused(self) -> None:
         for system, baseline in ([1.0], [0.0]), ([1.0, 0.5], [0.0]):

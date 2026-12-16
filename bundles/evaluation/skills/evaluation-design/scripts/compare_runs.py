@@ -39,7 +39,7 @@ from protocol_files import (
     refuse_inside_claude_code,
     resolve,
 )  # noqa: E402
-from run_metrics import judged_measure, load_qrels, score_run  # noqa: E402
+from run_metrics import judged_measure, load_qrels, relevance_threshold, score_run  # noqa: E402
 
 
 def decide(diff: float, adjusted_p: float, protocol: dict[str, Any]) -> str:
@@ -54,7 +54,7 @@ def evaluate(protocol: dict[str, Any], qrels_path: Path, runs: dict[str, Path]) 
     primary, baseline = protocol["primary"], protocol["baseline"]
     judged = judged_measure(primary)
     measures = protocol["measures"] + ([judged] if judged and judged not in protocol["measures"] else [])
-    qrels = load_qrels(qrels_path)
+    qrels = load_qrels(qrels_path, relevance_threshold(primary))
     if len(qrels.query_ids) < 2:
         raise ProtocolError(f"{qrels_path.name}: a comparison needs at least two judged queries")
     scores = {name: score_run(qrels, path, measures) for name, path in runs.items()}
@@ -122,6 +122,8 @@ def read_arguments() -> tuple[argparse.Namespace, dict[str, Any], dict[str, Path
         sys.exit(f"run files must exist and have different names: {', '.join(unreadable) or 'two runs share a name'}")
     if protocol["baseline"] not in runs or len(runs) < 2:
         sys.exit(f"give the baseline run ({protocol['baseline']}) and at least one run to compare with it")
+    if args.json and (args.json.exists() or args.json.is_symlink()):
+        sys.exit(f"{args.json} exists; give a new file for --json")  # before a confirm run is counted
     return args, protocol, runs
 
 
@@ -144,9 +146,12 @@ def main() -> None:
     mode = compare_report.mode_line(state, confirm_number=number)
     print(compare_report.render(args.suite.name, mode, protocol, qrels_path.name, result, detail=not args.confirm))
     if args.json:
-        args.json.write_text(
-            json.dumps(compare_report.as_json(mode, protocol, result), indent=2) + "\n", encoding="utf-8"
-        )
+        report = compare_report.as_json(mode, protocol, result, qrels_path.name)
+        try:
+            with open(args.json, "x", encoding="utf-8") as handle:  # never truncates, nor writes through a link
+                handle.write(json.dumps(report, indent=2, allow_nan=False) + "\n")
+        except FileExistsError:
+            sys.exit(f"{args.json} appeared while scoring; the numbers above were not written")
 
 
 if __name__ == "__main__":

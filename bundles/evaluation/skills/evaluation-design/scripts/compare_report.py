@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from protocol_files import LockState
@@ -34,14 +35,11 @@ def render(
     )
     lines = [f"# Evaluation: {suite}", "", f"- Mode: {mode}"]
     lines.append(
-        f"- Qrels: {qrels_name}, {len(qrels.query_ids)} queries ({qrels.without_relevant} without a relevant document)"
+        f"- Qrels: {qrels_name}, {len(qrels.query_ids)} queries"
+        f" ({qrels.without_relevant} without a document {protocol['primary']} counts as relevant)"
     )
     lines.append(f"- Primary measure: {protocol['primary']}; baseline: {protocol['baseline']}; {rule}")
-    if len(qrels.query_ids) < FEW_QUERIES:
-        lines.append(
-            f"- Only {len(qrels.query_ids)} queries: the test cannot reach small p-values and the interval is"
-            " unreliable; treat any decision as exploratory"
-        )
+    lines += [f"- {warning}" for warning in warnings(protocol, result)]
 
     lines += ["", "## Measures", "", *_measure_table(result)]
     lines += ["", f"## {protocol['primary']} against {protocol['baseline']}", "", *_comparison_table(protocol, result)]
@@ -52,6 +50,19 @@ def render(
             lines.append(f"- {name}: {listed or 'none'}")
     lines += ["", "The other measures are descriptive: they have no test and no adjustment."]
     return "\n".join(lines)
+
+
+def warnings(protocol: dict[str, Any], result: dict[str, Any]) -> list[str]:
+    """What limits the decisions: too few queries, and comparisons the locked test could not decide."""
+    found = []
+    count = len(result["qrels"].query_ids)
+    if count < FEW_QUERIES:
+        found.append(
+            f"Only {count} queries: the test cannot reach small p-values and the interval is"
+            " unreliable; treat any decision as exploratory"
+        )
+    found += [f"{name}: {pair.note}; no decision" for name, pair in result["pairs"].items() if pair.note]
+    return found
 
 
 def _measure_table(result: dict[str, Any]) -> list[str]:
@@ -81,20 +92,42 @@ def _comparison_table(protocol: dict[str, Any], result: dict[str, Any]) -> list[
     return rows
 
 
-def as_json(mode: str, protocol: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
-    """The same numbers for other programs, without per-query values."""
+def as_json(mode: str, protocol: dict[str, Any], result: dict[str, Any], qrels_name: str) -> dict[str, Any]:
+    """The same numbers and warnings for other programs, without per-query values; undefined numbers are null."""
+    qrels = result["qrels"]
     systems = {
-        name: {measure: scores.mean(measure) for measure in result["measures"]}
+        name: {
+            "means": {measure: scores.mean(measure) for measure in result["measures"]},
+            "not_answered": scores.missing,
+        }
         for name, scores in result["scores"].items()
     }
     comparisons = {
         name: {**vars(pair), "p_adjusted": result["adjusted"][name], "decision": result["decisions"][name]}
         for name, pair in result["pairs"].items()
     }
-    return {
-        "mode": mode,
-        "primary": protocol["primary"],
-        "baseline": protocol["baseline"],
-        "systems": systems,
-        "comparisons": comparisons,
-    }
+    return _finite(
+        {
+            "mode": mode,
+            "qrels": {"file": qrels_name, "queries": len(qrels.query_ids), "without_relevant": qrels.without_relevant},
+            "primary": protocol["primary"],
+            "baseline": protocol["baseline"],
+            "test": protocol["test"],
+            "alpha": protocol["alpha"],
+            "min_effect": protocol["min_effect"],
+            "warnings": warnings(protocol, result),
+            "systems": systems,
+            "comparisons": comparisons,
+        }
+    )
+
+
+def _finite(value: Any) -> Any:
+    """``value`` with NaN and infinities replaced by None, which JSON can hold."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: _finite(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(item) for item in value]
+    return value

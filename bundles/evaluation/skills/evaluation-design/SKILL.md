@@ -57,7 +57,7 @@ Ask the user one question at a time, each with your recommendation and the reaso
    }
    ```
 
-   `baseline` is the baseline run's file name without its extension; `test` is `randomization` or `t`; paths start at the suite folder. Take `min_effect` from the user and from what a difference is worth, never from the differences seen in step 4. One primary measure; the others are descriptive.
+   `baseline` is the baseline run's file name without its extension; `test` is `randomization` or `t` (where every query differs by the same amount, the t test is undefined and gives no decision); paths start at the suite folder. Take `min_effect` from the user and from what a difference is worth, never from the differences seen in step 4. One primary measure; the others are descriptive.
 
    With the draft written and runs at hand, run the comparison of step 9 on the dev split (it is marked exploratory) and read the share of the top k that is judged, the queries without a relevant document and the unanswered queries. A candidate that retrieves many unjudged documents cannot be compared fairly with these qrels. Fix `min_effect` before you look at the differences.
 
@@ -67,4 +67,4 @@ Ask the user one question at a time, each with your recommendation and the reaso
 
 9. **Compare,** once the runs exist:
    `uv run python "${CLAUDE_SKILL_DIR}/scripts/compare_runs.py" "<suite>" <baseline run> <other runs>`
-   It needs `ir-measures` and `scipy` in the project's environment. Report the mode line first (exploratory or development), then the tables as printed, then your reading, kept apart from the numbers. For the confirmation, give the user the same command with `--confirm` (and `--json <file>` if you are to read the result) to run in their own terminal, and read only what they hand you. A confirmation is used once per lock: if the report says the confirm split was used before, say so with the result.
+   It needs `ir-measures` and `scipy` in the project's environment. Report the mode line first (exploratory or development), then the warnings and the tables as printed, then your reading, kept apart from the numbers. For the confirmation, give the user the same command with `--confirm` (and `--json <new file>` if you are to read the result; it holds the warnings too) to run in their own terminal, and read only what they hand you. A confirmation is used once per lock: if the report says the confirm split was used before, say so with the result.

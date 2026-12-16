@@ -50,6 +50,14 @@ def cmd_lock(suite: Path, revise: bool) -> int:
     if previous.locked_at and not revise:
         print("already locked; a change after the lock needs: protocol.py lock <suite> --revise", file=sys.stderr)
         return 1
+    if not previous.locked_at and _present(suite / "protocol.lock"):
+        # A damaged lock is not a first lock: replacing it would lose its date and revision count.
+        print(
+            "protocol.lock exists but cannot be read: restore it from git, or move it aside to start"
+            " over (its revision count is then lost, so say so in the report)",
+            file=sys.stderr,
+        )
+        return 1
 
     try:
         hashes = {label: digest(path) for label, path in tracked(suite, protocol).items()}
@@ -66,13 +74,18 @@ def cmd_lock(suite: Path, revise: bool) -> int:
     return 0
 
 
+def _present(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
+
+
 def cmd_status(suite: Path, confirm: bool) -> int:
     """Say whether the suite is locked and unchanged."""
     if confirm:
         refuse_inside_claude_code("checking the confirm files")
     state = lock_state(suite, load_protocol(suite), confirm=confirm)
     if not state.locked_at:
-        print("not locked: results are exploratory")
+        damaged = _present(suite / "protocol.lock")
+        print("protocol.lock cannot be read" if damaged else "not locked", end=": results are exploratory\n")
         return 1
 
     print(f"locked at {state.locked_at}, revised {state.revisions} times")

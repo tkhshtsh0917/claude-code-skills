@@ -79,6 +79,21 @@ class ProtocolTest(unittest.TestCase):
             self.assertEqual(run_protocol("lock", suite, "--revise").returncode, 0)
             self.assertEqual(lock_state(suite, PROTOCOL, confirm=True).revisions, 1)
 
+    def test_a_damaged_lock_is_not_replaced_as_a_first_one(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = make_suite(Path(tmp))
+            run_protocol("lock", suite)
+            run_protocol("lock", suite, "--revise")
+            (suite / "protocol.lock").write_text("{", encoding="utf-8")
+
+            again = run_protocol("lock", suite)
+            status = run_protocol("status", suite)
+
+            self.assertEqual(again.returncode, 1)
+            self.assertIn("cannot be read", again.stderr)
+            self.assertEqual((suite / "protocol.lock").read_text(encoding="utf-8"), "{")
+            self.assertIn("protocol.lock cannot be read", status.stdout)
+
     def test_claude_code_cannot_lock_but_can_read_the_status(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             suite = make_suite(Path(tmp))
@@ -106,9 +121,19 @@ class ProtocolTest(unittest.TestCase):
             victim.write_text("{}", encoding="utf-8")
             (suite / "protocol.lock").symlink_to(victim)
 
+            self.assertEqual(run_protocol("lock", suite, "--revise").returncode, 1)  # unreadable as a lock
+            self.assertEqual(victim.read_text(encoding="utf-8"), "{}")
+
+            valid = Path(tmp) / "valid.lock"
+            (suite / "protocol.lock").unlink()
+            run_protocol("lock", suite)
+            (suite / "protocol.lock").rename(valid)
+            (suite / "protocol.lock").symlink_to(valid)
+            before = valid.read_text(encoding="utf-8")
+
             self.assertEqual(run_protocol("lock", suite, "--revise").returncode, 0)
 
-            self.assertEqual(victim.read_text(encoding="utf-8"), "{}")
+            self.assertEqual(valid.read_text(encoding="utf-8"), before)
             self.assertFalse((suite / "protocol.lock").is_symlink())
 
     def test_claude_code_cannot_check_the_confirm_files(self) -> None:

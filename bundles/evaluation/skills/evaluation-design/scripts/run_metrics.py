@@ -57,17 +57,25 @@ def parse_measure(text: str) -> Any:
         raise ValueError(f"cannot read measure {text!r}: {exc}") from exc
 
 
+def relevance_threshold(primary: str) -> int:
+    """The label from which the primary measure counts a document as relevant (``rel=``, else 1)."""
+    return int(parse_measure(primary).params.get("rel", 1))
+
+
 def judged_measure(primary: str) -> str | None:
     """``Judged@k`` for the cutoff of the primary measure: the share of the top k that has a judgement."""
     cutoff = re.search(r"@(\d+)$", primary)
     return f"Judged@{cutoff.group(1)}" if cutoff else None
 
 
-def load_qrels(path: Path) -> Qrels:
-    """Read TREC qrels. Every judged query counts, including those without a relevant document."""
+def load_qrels(path: Path, relevant_from: int = 1) -> Qrels:
+    """Read TREC qrels. Every judged query counts, including those without a relevant document.
+
+    A document is relevant from label ``relevant_from`` on, as the primary measure counts it.
+    """
     rows = list(ir_measures.read_trec_qrels(str(path)))
     query_ids = sorted({row.query_id for row in rows})
-    with_relevant = {row.query_id for row in rows if row.relevance > 0}
+    with_relevant = {row.query_id for row in rows if row.relevance >= relevant_from}
     return Qrels(rows, query_ids, len(query_ids) - len(with_relevant))
 
 

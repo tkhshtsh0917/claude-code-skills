@@ -17,6 +17,7 @@ import numpy as np
 from scipy import stats
 
 RESAMPLES = 9999
+BATCH = 1000  # resamples held in memory at once; SciPy's default holds all of them for every query
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class Comparison:
     wins: int
     losses: int
     ties: int
+    note: str = ""  # why the locked test gave no p-value, when it did not
 
 
 def seed_for(*parts: str) -> int:
@@ -46,12 +48,17 @@ def compare(system: list[float], baseline: list[float], *, alpha: float, test: s
     counts = (int((diffs > 0).sum()), int((diffs < 0).sum()), int((diffs == 0).sum()))
 
     if np.ptp(diffs) == 0:
-        # Every query differs by the same amount: there is no spread for an interval or a t-test,
-        # so the interval is the point itself and the p-value comes from the randomization test.
+        # Every query differs by the same amount: there is no spread for an interval, so it is the
+        # point itself. The t statistic is undefined; the locked test is not swapped for another.
+        if test == "t" and mean != 0:
+            note = "the t test is undefined: every query differs by the same amount"
+            return Comparison(mean, mean, mean, float("nan"), *counts, note=note)
         p_value = 1.0 if mean == 0 else _randomization(diffs, seed)
         return Comparison(mean, mean, mean, p_value, *counts)
 
-    interval = _seeded(stats.bootstrap, (diffs,), np.mean, seed=seed, confidence_level=1 - alpha, n_resamples=RESAMPLES)
+    interval = _seeded(
+        stats.bootstrap, (diffs,), np.mean, seed=seed, confidence_level=1 - alpha, n_resamples=RESAMPLES, batch=BATCH
+    )
     p_value = float(stats.ttest_1samp(diffs, 0.0).pvalue) if test == "t" else _randomization(diffs, seed)
     low, high = interval.confidence_interval
     return Comparison(mean, float(low), float(high), p_value, *counts)
@@ -64,7 +71,7 @@ def _randomization(diffs: np.ndarray, seed: int) -> float:
         return np.mean(x - y, axis=axis)
 
     pair = (diffs, np.zeros_like(diffs))
-    options = {"permutation_type": "samples", "vectorized": True, "n_resamples": RESAMPLES}
+    options = {"permutation_type": "samples", "vectorized": True, "n_resamples": RESAMPLES, "batch": BATCH}
     return float(_seeded(stats.permutation_test, pair, mean_difference, seed=seed, **options).pvalue)
 
 
