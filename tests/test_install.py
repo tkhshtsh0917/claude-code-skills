@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -103,6 +104,14 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(text.count(b".demo/"), 1)
         self.assertIn(b".other/\r\n", text)
         self.assertNotIn(b"\n\n", text.replace(b"\r\n", b""))
+
+    def test_a_later_reinclude_is_found_by_asking_git(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.repository)], check=True)
+        (self.repository / ".gitignore").write_text(".demo/\n!/.demo/\n", encoding="utf-8")
+
+        notes = install.install_project(self.repository, [self.demo], write=False)
+
+        self.assertTrue(any("git does not ignore .demo/" in note for note in notes))
 
     def test_a_hard_linked_gitignore_is_left_alone(self) -> None:
         ignore = self.repository / ".gitignore"

@@ -45,7 +45,7 @@ The installer prints this for the bundles you choose; it does not change setting
   { "sandbox": { "network": { "allowedDomains": ["export.arxiv.org", "api.crossref.org", "api.openalex.org", "api.semanticscholar.org"] } } }
   ```
 
-  It keeps its state in `.paper-survey/` in the project (ignored by git) and writes notes to `docs/papers` or the folder you name.
+  It keeps its state in `.paper-survey/` in the project (the installer adds it to `.gitignore` and warns if git would still track it) and writes notes to `docs/papers` or the folder you name.
 - `evaluation` compares runs with `ir-measures` and SciPy, and checks a judge with NumPy and SciPy, which its scripts import from the project's environment: `uv add --dev ir-measures scipy` (SciPy brings NumPy). Keep the confirm split's judgements outside the repository, deny Claude reading them as `rules/ml.md` shows, and run the lock and the confirmation in your own terminal; the scripts refuse to inside Claude Code.
 - `knowledge` expects to run from the root of an Obsidian vault and never reads `.obsidian/`.
 - `ml` asks you to keep the test split out of Claude's reach; `rules/ml.md` shows the two settings that enforce it, since a rule alone is only guidance.

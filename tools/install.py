@@ -31,7 +31,7 @@ import hooked  # noqa: E402
 import install_files  # noqa: E402
 import update  # noqa: E402
 from bundles import Bundle, available  # noqa: E402
-from ignores import append_ignores, linked, missing_ignores  # noqa: E402
+from ignores import append_ignores, linked, missing_ignores, not_ignored  # noqa: E402
 
 
 def plan(chosen: list[Bundle], root: Path, into: Path) -> list[install_files.Copy]:
@@ -73,7 +73,7 @@ def install_project(repository: Path, chosen: list[Bundle], write: bool, upgrade
         notes += update.apply(copies, extra, repository / ".claude", backup=False) + install_files.apply(copies)
         if ignores and not blocked:
             append_ignores(repository / ".gitignore", ignores)
-    return notes
+    return notes + not_ignored(repository, chosen, [] if write and not blocked else ignores)
 
 
 def install_user(claude_dir: Path, chosen: list[Bundle], write: bool, upgrade: bool = False) -> list[str]:
