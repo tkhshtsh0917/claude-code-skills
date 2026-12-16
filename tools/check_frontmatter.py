@@ -13,7 +13,7 @@ with broken front matter would quietly load in every session. It reads the
 front matter with the standard library only, so it is a lint, not a full YAML
 parser.
 
-Usage: python3 -I .template/check_frontmatter.py <dir> [<dir> ...]
+Usage: python3 -I tools/check_frontmatter.py <dir> [<dir> ...]
 Each <dir> may contain skills/<name>/SKILL.md, agents/<name>.md and rules/**/*.md.
 """
 
