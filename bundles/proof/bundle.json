@@ -1,0 +1,4 @@
+{
+  "description": "Equivalence proofs in Lean 4 with Mathlib: a claim you approve and lock, checked offline against a shared read-only Mathlib, with only the standard axioms allowed.",
+  "scopes": ["project"]
+}
