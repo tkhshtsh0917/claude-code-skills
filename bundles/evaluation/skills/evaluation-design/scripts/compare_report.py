@@ -87,9 +87,13 @@ def _comparison_table(protocol: dict[str, Any], result: dict[str, Any]) -> list[
     for name, pair in result["pairs"].items():
         span = f"[{pair.ci_low:+.4f}, {pair.ci_high:+.4f}]"
         record = f"{pair.wins} / {pair.losses} / {pair.ties}"
-        tail = f"{pair.p_value:.4f} | {result['adjusted'][name]:.4f} | {record} | {result['decisions'][name]}"
+        tail = f"{_p(pair.p_value)} | {_p(result['adjusted'][name])} | {record} | {result['decisions'][name]}"
         rows.append(f"| {name} | {pair.mean_diff:+.4f} | {span} | {tail} |")
     return rows
+
+
+def _p(value: float) -> str:
+    return f"{value:.4f}" if math.isfinite(value) else "undefined"
 
 
 def as_json(mode: str, protocol: dict[str, Any], result: dict[str, Any], qrels_name: str) -> dict[str, Any]:

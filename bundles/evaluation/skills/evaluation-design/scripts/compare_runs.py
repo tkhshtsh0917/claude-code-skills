@@ -41,6 +41,8 @@ from protocol_files import (
 )  # noqa: E402
 from run_metrics import judged_measure, load_qrels, relevance_threshold, score_run  # noqa: E402
 
+CONFIRM_LOG = "confirm-runs.jsonl"  # next to the confirm qrels
+
 
 def decide(diff: float, adjusted_p: float, protocol: dict[str, Any]) -> str:
     """The protocol's rule: significant after adjustment, and at least the smallest difference that matters."""
@@ -58,6 +60,12 @@ def evaluate(protocol: dict[str, Any], qrels_path: Path, runs: dict[str, Path]) 
     if len(qrels.query_ids) < 2:
         raise ProtocolError(f"{qrels_path.name}: a comparison needs at least two judged queries")
     scores = {name: score_run(qrels, path, measures) for name, path in runs.items()}
+    for name, run in scores.items():
+        if run.missing == len(qrels.query_ids):  # a run for another split, say: every query would score zero
+            raise ProtocolError(
+                f"{name}: none of its queries ({run.extra}) is among the {run.missing} judged in {qrels_path.name};"
+                " is it a run for another split?"
+            )
 
     others = [name for name in runs if name != baseline]
     base = [scores[baseline].values[primary][query] for query in qrels.query_ids]
@@ -89,9 +97,12 @@ def _largest_losses(system: dict[str, float], baseline: dict[str, float], count:
 
 def count_confirm_run(qrels_path: Path, state: LockState, runs: dict[str, Path]) -> int:
     """Append this confirm run to the log next to the confirm qrels; return its number under this lock."""
-    log = qrels_path.parent / "confirm-runs.jsonl"
+    log = qrels_path.parent / CONFIRM_LOG
     earlier = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
-    number = 1 + sum(json.loads(line).get("locked_at") == state.locked_at for line in earlier)
+    try:
+        number = 1 + sum(json.loads(line).get("locked_at") == state.locked_at for line in earlier if line.strip())
+    except (ValueError, AttributeError) as exc:
+        raise ProtocolError(f"{log} cannot be read ({exc}); restore it from a backup before confirming") from exc
 
     hashes = {name: digest(path) for name, path in runs.items()}
     entry = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "locked_at": state.locked_at, "runs": hashes}
@@ -122,9 +133,21 @@ def read_arguments() -> tuple[argparse.Namespace, dict[str, Any], dict[str, Path
         sys.exit(f"run files must exist and have different names: {', '.join(unreadable) or 'two runs share a name'}")
     if protocol["baseline"] not in runs or len(runs) < 2:
         sys.exit(f"give the baseline run ({protocol['baseline']}) and at least one run to compare with it")
-    if args.json and (args.json.exists() or args.json.is_symlink()):
-        sys.exit(f"{args.json} exists; give a new file for --json")  # before a confirm run is counted
+    if args.json:
+        _check_output(args.json, args.suite, protocol)  # before a confirm run is counted
     return args, protocol, runs
+
+
+def _check_output(path: Path, suite: Path, protocol: dict[str, Any]) -> None:
+    """Exit unless ``path`` is a new file in an existing folder, and not the confirm runs' log."""
+    if path.exists() or path.is_symlink():
+        sys.exit(f"{path} exists; give a new file for --json")
+    if not path.parent.is_dir():
+        sys.exit(f"{path.parent} is not an existing folder; create it or give another file for --json")
+    if protocol.get("confirm"):
+        log = resolve(suite, protocol["confirm"]["qrels"]).parent / CONFIRM_LOG
+        if path.name == CONFIRM_LOG and os.path.realpath(path.parent) == os.path.realpath(log.parent):
+            sys.exit(f"{path} is where confirm runs are counted; give another file for --json")
 
 
 def main() -> None:
@@ -143,6 +166,8 @@ def main() -> None:
         number = count_confirm_run(qrels_path, state, runs) if args.confirm else 0
     except OSError as exc:  # a link at the log's name, for one: it is never written through
         sys.exit(f"cannot record the confirm run in {exc.filename}: {exc.strerror}")
+    except ProtocolError as exc:
+        sys.exit(str(exc))
     mode = compare_report.mode_line(state, confirm_number=number)
     print(compare_report.render(args.suite.name, mode, protocol, qrels_path.name, result, detail=not args.confirm))
     if args.json:

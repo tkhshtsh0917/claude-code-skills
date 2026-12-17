@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import math
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -82,12 +83,19 @@ def _seeded(function: Callable[..., Any], *args: Any, seed: int, **options: Any)
 
 
 def holm(p_values: list[float]) -> list[float]:
-    """Holm's step-down adjustment for several comparisons, in the order given."""
-    order = sorted(range(len(p_values)), key=lambda index: p_values[index])
-    adjusted = [0.0] * len(p_values)
+    """Holm's step-down adjustment for several comparisons, in the order given.
+
+    An undefined p-value (NaN) is taken as larger than every defined one, as R's ``p.adjust``
+    does with missing values: it still counts among the comparisons, it cannot raise the others'
+    adjusted values, and its own adjusted value stays undefined. The result does not depend on
+    the order of the comparisons.
+    """
+    count = len(p_values)
+    defined = sorted((p, index) for index, p in enumerate(p_values) if not math.isnan(p))
+    adjusted = [math.nan] * count
     running = 0.0
 
-    for rank, index in enumerate(order):
-        running = max(running, min(1.0, (len(p_values) - rank) * p_values[index]))
+    for rank, (p_value, index) in enumerate(defined):
+        running = max(running, min(1.0, (count - rank) * p_value))
         adjusted[index] = running
     return adjusted
