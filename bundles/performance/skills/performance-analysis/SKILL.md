@@ -23,7 +23,7 @@ Ask the user one question at a time, each with your recommendation and the reaso
 
 1. **Agree on what is measured.**
    - The command: one that repeats the work with a fixed input and seed, and ends. If none exists, propose a small benchmark script and have the user agree to it first.
-   - The clock: the wall time of the whole process, or, when start-up and loading should not count, a time the command prints itself as its last output line (`{"seconds": 1.23}`). A command that times GPU work must wait for the device before it reads the clock; look up how in the documentation of the installed framework version.
+   - The clock: the wall time of the whole process, or, when start-up and loading should not count, a time the command prints itself as its last output line (`{"seconds": 1.23}`). A command that times GPU work must wait for the device before it reads the clock; look up how in the documentation of the installed framework version. Every run is a new process, so first-call costs (device start-up, kernel compilation, caches filled on first use) recur in every run and the script's `--warmup` cannot remove them: if they should not count, the command must call the work once before it starts its clock. Say which choice was made.
    - The improvement that counts: the share by which a new version must be faster (default 0.05). Take it from what a gain is worth to the user, never from results.
    - What must not change: the outputs exactly, within a stated tolerance, or a quality measure within a stated bound, and the test or command that shows it.
 
