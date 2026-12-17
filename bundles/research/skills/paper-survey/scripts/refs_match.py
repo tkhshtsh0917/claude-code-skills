@@ -97,16 +97,21 @@ def _year(value: Any) -> int | None:
     return int(value) if isinstance(value, str) and value.strip().isdigit() else None
 
 
-def names_authors(cited: dict[str, Any]) -> bool:
-    """True if the cited reference gives at least one author to compare."""
-    return bool(_names(cited.get("authors")))
+def authors_agree(cited: dict[str, Any], found: dict[str, Any]) -> bool:
+    """True if at least one cited author's surname is among the record's authors.
+
+    Authors that are given but match none do not corroborate a title match: they point the other way.
+    """
+    left = {surname(a) for a in _names(cited.get("authors"))[:10]} - {""}
+    right = {surname(a) for a in _names(found.get("authors"))} - {""}
+    return bool(left & right)
 
 
 def status(value: int, corroborated: bool = True) -> str:
     """Map a score to confirmed, probable or not_found.
 
-    ``corroborated`` is false when nothing but the title and year could be compared:
-    the reference names no author and no identifier led to the record. Another work
+    ``corroborated`` is false when no identifier led to the record and no cited author is
+    among the record's: the reference names no author, or names only others. Another work
     with the same title would score as high, so such a match is at most probable.
     """
     if value >= CONFIRMED and corroborated:

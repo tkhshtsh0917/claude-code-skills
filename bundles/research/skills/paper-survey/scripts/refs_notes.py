@@ -146,9 +146,9 @@ def check(state: dict[str, Any], resolved: list[dict[str, Any]]) -> list[str]:
     accepted = [(r, name) for r, name in zip(resolved, note_names(resolved)) if name]
     known = set().union(*(_identifiers(json.dumps(r["found"])) for r, _ in accepted)) if accepted else set()
     papers = {name[: -len(".md")] for _, name in accepted}
-    problems: list[str] = []
+    problems, depths = _depth_conflicts(accepted)
     for result, name in accepted:
-        problems += _check_note(notes_dir / name, result, known, papers)
+        problems += _check_note(notes_dir / name, result, known, papers, depths.get(name))
 
     if Path(state["survey_note"]).name != state["survey_note"] or state["survey_note"] in ("", ".", ".."):
         return problems + ["the survey note in the state is not a plain file name"]
@@ -161,6 +161,25 @@ def check(state: dict[str, Any], resolved: list[dict[str, Any]]) -> list[str]:
     return problems + _check_survey(survey.name, text, papers, notes_dir, known)
 
 
+def _depth_conflicts(accepted: list[tuple[dict[str, Any], str]]) -> tuple[list[str], dict[str, str | None]]:
+    """Candidates that turned out to be one paper must agree on how it was read.
+
+    Returns the conflicts, and the depth each note must state (None where they conflict:
+    no note could satisfy both, so only the conflict is reported).
+    """
+    seen: dict[str, set[str]] = {}
+    for result, name in accepted:
+        depth = (result.get("cited") or {}).get("read_depth")
+        seen.setdefault(name, set()).update([depth] if depth in READ_DEPTHS else [])
+    problems = [
+        f"{name}: candidates for this one paper were read at different depths ({', '.join(sorted(found))});"
+        " keep one candidate in candidates.json and run resolve again"
+        for name, found in seen.items()
+        if len(found) > 1
+    ]
+    return problems, {name: (next(iter(found)) if len(found) == 1 else None) for name, found in seen.items()}
+
+
 def _check_survey(name: str, text: str, papers: set[str], notes_dir: Path, known: set[str]) -> list[str]:
     """The survey must link every verified paper note, and no paper note that was not verified now."""
     links = {link.strip() for link in _WIKILINK.findall(text)}
@@ -168,7 +187,7 @@ def _check_survey(name: str, text: str, papers: set[str], notes_dir: Path, known
     problems = [f"{name}: no link to the verified paper note [[{paper}]]" for paper in sorted(papers - links)]
     problems += _unverified_papers(name, text, papers)
     for link in sorted(links - papers):
-        if not _PAPER_NOTE.match(link) and link not in others:
+        if not _looks_like_paper(link) and link not in others:
             problems.append(f"{name}: link [[{link}]] has no note")
     return problems + [f"{name}: unverified identifier {i}" for i in sorted(_identifiers(text) - known)]
 
@@ -179,11 +198,16 @@ def _unverified_papers(name: str, text: str, papers: set[str]) -> list[str]:
     return [
         f"{name}: [[{link}]] looks like a paper note but was not verified in this survey"
         for link in sorted(links - papers)
-        if _PAPER_NOTE.match(link)
+        if _looks_like_paper(link)
     ]
 
 
-def _check_note(path: Path, result: dict[str, Any], known: set[str], papers: set[str]) -> list[str]:
+def _looks_like_paper(link: str) -> bool:
+    """A link whose last part is shaped like a paper note's name (``papers/2024-x-y`` too)."""
+    return bool(_PAPER_NOTE.match(link.rsplit("/", 1)[-1]))
+
+
+def _check_note(path: Path, result: dict[str, Any], known: set[str], papers: set[str], scouted: Any) -> list[str]:
     if not path.exists() and not path.is_symlink():
         return [f"missing note {path.name} for {result['found']['title']!r}"]
     text, refused = _read_note(path)
@@ -195,7 +219,6 @@ def _check_note(path: Path, result: dict[str, Any], known: set[str], papers: set
         for key, value in record_fields(result).items()
         if meta.get(key) != value
     ]
-    scouted = (result.get("cited") or {}).get("read_depth")
     if meta.get("read_depth") not in READ_DEPTHS:
         problems.append(f"{path.name}: read_depth must be one of {', '.join(READ_DEPTHS)}")
     elif scouted in READ_DEPTHS and meta.get("read_depth") != scouted:

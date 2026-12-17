@@ -17,7 +17,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from typing import Any, Callable
 
-from refs_match import CONFIRMED, names_authors, score, status
+from refs_match import CONFIRMED, authors_agree, score, status
 
 Getter = Callable[[str], bytes]
 Record = dict[str, Any]
@@ -181,8 +181,10 @@ def resolve(ref: dict[str, Any], get: Getter = http_get) -> dict[str, Any]:
     best: Record | None = None
     best_score, by_identifier, errors = -1, False, []
     for name, lookup in lookups:
-        if best_score >= CONFIRMED:
+        if best and _status(ref, best, best_score, by_identifier) == "confirmed":
             break
+        if best_score >= CONFIRMED and not ref.get("authors"):
+            break  # no later title search could corroborate it; one that names other authors keeps looking
         try:
             found = lookup()
         except Exception as exc:  # one failing service must not stop the others
@@ -198,6 +200,10 @@ def resolve(ref: dict[str, Any], get: Getter = http_get) -> dict[str, Any]:
         "cited": ref,
         "found": best,
         "score": value,
-        "status": status(value, by_identifier or names_authors(ref)) if best else "not_found",
+        "status": _status(ref, best, value, by_identifier) if best else "not_found",
         "errors": errors,
     }
+
+
+def _status(ref: dict[str, Any], best: Record, value: int, by_identifier: bool) -> str:
+    return status(value, by_identifier or authors_agree(ref, best))
