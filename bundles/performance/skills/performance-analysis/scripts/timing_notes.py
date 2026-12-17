@@ -6,6 +6,8 @@ from typing import Any
 
 from timing_stats import FEW_RUNS, MIN_RUNS
 
+SPREAD = 1.5  # slowest over fastest run beyond which a side is reported as unsteady
+
 
 def refusals(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     """Reasons the two files cannot be compared at all."""
@@ -38,6 +40,14 @@ def warnings(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
             "the two measurements had different temporary folders, as when one ran inside Claude Code's sandbox"
             " and the other outside it, or in another session: measure both the same way"
         )
+
+    for record in (before, after):
+        seconds = [float(run["seconds"]) for run in record["runs"]]
+        if max(seconds) > SPREAD * min(seconds):
+            found.append(
+                f"the runs of {record.get('name')} spread widely (slowest {max(seconds) / min(seconds):.1f}x the"
+                " fastest): another load on the machine, perhaps; the ratio is uncertain, so measure again when it is idle"
+            )
 
     few = min(len(before["runs"]), len(after["runs"]))
     if few < FEW_RUNS:

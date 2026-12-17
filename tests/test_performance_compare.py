@@ -75,6 +75,14 @@ class ComparabilityTest(unittest.TestCase):
             with self.assertRaisesRegex(TimingError, expected):
                 compare(record("old", SLOW), after)
 
+    def test_unsteady_runs_are_reported(self) -> None:
+        unsteady = [0.50, 0.82, 2.16, 0.61, 0.95, 0.70, 1.40, 0.55, 0.88, 0.77]
+        result = compare(record("old", unsteady), record("new", [value * 0.04 for value in SLOW]))
+
+        self.assertEqual(result["decision"], "faster")
+        self.assertEqual(len(result["warnings"]), 1)
+        self.assertIn("runs of old spread widely (slowest 4.3x", result["warnings"][0])
+
     def test_what_weakens_a_comparison_is_said(self) -> None:
         git = {"commit": "abc", "dirty": False}
         environment = {"machine_id": "m1", "gpu": [], "tmpdir_id": "t2", "git": git, "packages": {"torch": "2.15.0"}}
