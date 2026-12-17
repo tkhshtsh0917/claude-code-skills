@@ -63,7 +63,7 @@ Ask the user one question at a time, each with your recommendation and the reaso
 
 7. **Audit.** Start the `evaluation-auditor` agent with the suite's path and nothing else from this conversation. Open each line it cites, drop a finding whose quote does not exist or does not say what the finding claims, and say how many you dropped. Report the rest by severity and change the protocol where the user agrees.
 
-8. **Hand over the lock.** The user runs it in their own terminal, outside Claude Code: `python3 -I .claude/skills/evaluation-design/scripts/protocol.py lock <suite>`. Do not run it yourself; the script refuses inside Claude Code. Afterwards confirm with the command of step 1.
+8. **Hand over the lock.** The user runs it in their own terminal, outside Claude Code: `python3 -I .claude/skills/evaluation-design/scripts/protocol.py lock <suite>`. Do not run it yourself; the script refuses inside Claude Code. It also refuses when the dev and confirm qrels are the same file, and treats a lock whose date or revision count is damaged as unreadable. Afterwards confirm with the command of step 1.
 
 9. **Compare,** once the runs exist:
    `uv run python "${CLAUDE_SKILL_DIR}/scripts/compare_runs.py" "<suite>" <baseline run> <other runs>`

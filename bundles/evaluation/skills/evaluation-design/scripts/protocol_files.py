@@ -5,12 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 TESTS = ("randomization", "t")
+_LOCKED_AT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 
 
 class ProtocolError(ValueError):
@@ -131,9 +133,9 @@ def lock_state(suite: Path, protocol: dict[str, Any], *, confirm: bool) -> LockS
     """Compare the suite with ``protocol.lock``. Confirm files are read only when ``confirm`` is set."""
     try:
         lock = json.loads((suite / "protocol.lock").read_text(encoding="utf-8"))
-        recorded, state = dict(lock["files"]), LockState(str(lock["locked_at"]), int(lock.get("revisions", 0)))
+        recorded, state = dict(lock["files"]), _lock_header(lock)
     except (OSError, ValueError, KeyError, TypeError):
-        return LockState()
+        return LockState()  # a lock that cannot be read counts as none, so nothing trusts it
 
     files = tracked(suite, protocol)
     state.changed = sorted(set(recorded) ^ set(files))
@@ -149,3 +151,13 @@ def lock_state(suite: Path, protocol: dict[str, Any], *, confirm: bool) -> LockS
         except OSError:
             state.changed.append(f"{label} (cannot be read)")
     return state
+
+
+def _lock_header(lock: dict[str, Any]) -> LockState:
+    """The date and revision count of a lock; ValueError unless they look as ``protocol.py lock`` writes them."""
+    locked_at, revisions = lock["locked_at"], lock.get("revisions", 0)
+    if not isinstance(locked_at, str) or not _LOCKED_AT.fullmatch(locked_at):
+        raise ValueError("locked_at is not a UTC time such as 2026-01-31T12:00:00Z")
+    if not isinstance(revisions, int) or isinstance(revisions, bool) or revisions < 0:
+        raise ValueError("revisions is not a count")
+    return LockState(locked_at, revisions)
