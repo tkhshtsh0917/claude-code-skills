@@ -18,4 +18,3 @@ def importable(directory: Path) -> None:
 
 
 PERFORMANCE_SCRIPTS = BUNDLES / "performance" / "skills" / "performance-analysis" / "scripts"
-PROOF_SCRIPTS = BUNDLES / "proof" / "skills" / "equivalence-proof" / "scripts"
