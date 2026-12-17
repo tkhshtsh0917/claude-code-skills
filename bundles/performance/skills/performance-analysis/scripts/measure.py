@@ -28,8 +28,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python3 -I leaves the script's folder out
 
+from machine import environment  # noqa: E402
 from timed_run import run_once  # noqa: E402
-from timing_files import SCHEMA, TimingError, environment, save, target  # noqa: E402
+from timing_files import SCHEMA, TimingError, save, target  # noqa: E402
 
 
 def main() -> None:

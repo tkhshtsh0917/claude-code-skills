@@ -9,7 +9,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.support import PERFORMANCE_SCRIPTS
+from tests.support import PERFORMANCE_SCRIPTS, importable
+
+importable(PERFORMANCE_SCRIPTS)
+
+from machine import mac_gpus  # noqa: E402
 
 QUICK = [sys.executable, "-c", "pass"]
 REPORTING = [sys.executable, "-c", 'print("loading"); print("{\\"seconds\\": 0.25}")']
@@ -107,6 +111,17 @@ class MeasureTest(unittest.TestCase):
         self.assertIn("is not a name", named.stderr)
         self.assertFalse(marker.exists())
         self.assertEqual(list(elsewhere.iterdir()), [])
+
+
+class MacGpuTest(unittest.TestCase):
+    def test_only_the_model_and_cores_are_kept(self) -> None:
+        display = {"_name": "Color LCD", "_spdisplays_display-serial-number": "0000"}
+        gpu = {"_name": "Apple M5 Pro", "sppci_device_type": "spdisplays_gpu", "sppci_model": "Apple M5 Pro",
+               "sppci_cores": "16", "spdisplays_ndrvs": [display]}  # fmt: skip
+        report = {"SPDisplaysDataType": [gpu, {"sppci_device_type": "spdisplays_display"}]}
+
+        self.assertEqual(mac_gpus(report), ["Apple M5 Pro, 16 GPU cores"])
+        self.assertEqual(mac_gpus({}), [])
 
 
 if __name__ == "__main__":
