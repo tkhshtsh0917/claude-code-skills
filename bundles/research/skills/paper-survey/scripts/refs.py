@@ -38,6 +38,8 @@ def cmd_start(args: argparse.Namespace) -> int:
     through, which only ``abandon`` (asked of the user) may do.
     """
     directory = state_dir(args.project, args.session)
+    if _refuse_links(args.project, directory):
+        return 1
     if (directory / "state.json").exists() and _still_open(directory):
         print("a survey is still open in this session: finish it (refs.py check) or ask the user", file=sys.stderr)
         print("and run refs.py abandon before starting another one", file=sys.stderr)
@@ -64,6 +66,8 @@ def cmd_start(args: argparse.Namespace) -> int:
 def cmd_resolve(args: argparse.Namespace) -> int:
     """Look up every candidate and print the front matter of the accepted ones."""
     directory = state_dir(args.project, args.session)
+    if _refuse_links(args.project, directory):
+        return 1
     candidates = load_json(directory / "candidates.json")
     if not isinstance(candidates, list):
         print("candidates.json must hold a JSON array of objects", file=sys.stderr)
@@ -88,6 +92,8 @@ def cmd_resolve(args: argparse.Namespace) -> int:
 def cmd_check(args: argparse.Namespace) -> int:
     """Print what keeps the survey from being complete; mark it complete if nothing does."""
     directory = state_dir(args.project, args.session)
+    if _refuse_links(args.project, directory):
+        return 1
     state = load_json(directory / "state.json")
     problems = _problems(directory, state)
     if problems:
@@ -101,6 +107,8 @@ def cmd_check(args: argparse.Namespace) -> int:
 def cmd_abandon(args: argparse.Namespace) -> int:
     """Stop enforcing completeness for this session, even if the state file is damaged."""
     path = state_dir(args.project, args.session) / "state.json"
+    if _refuse_links(args.project, path.parent):
+        return 1
     try:
         state = load_json(path)
     except (OSError, ValueError):
@@ -152,14 +160,22 @@ def stop_hook() -> int:
     return 0
 
 
-def _linked(project: Path, directory: Path) -> list[str]:
+def _linked(project: Path, directory: Path, *more: Path) -> list[str]:
     """The survey's state folders and files that are symbolic links, as problems to report."""
-    paths = (project / ".paper-survey", directory, directory / "state.json", directory / "resolved.json")
+    paths = (project / ".paper-survey", directory, directory / "state.json", directory / "resolved.json", *more)
     return [
         f"{path} is a symbolic link; the hook does not follow links, so remove it"
         for path in paths
         if path.is_symlink()
     ]
+
+
+def _refuse_links(project: Path, directory: Path) -> bool:
+    """Print and return True if a state folder or file is a link: writing or deleting there would reach elsewhere."""
+    linked = _linked(project, directory, directory / "candidates.json")
+    for problem in linked:
+        print(problem.replace("the hook does not follow links", "refs.py does not follow links"), file=sys.stderr)
+    return bool(linked)
 
 
 def _still_open(directory: Path) -> bool:

@@ -29,7 +29,7 @@ Run the script as written below (`start`, `resolve` and `check` are pre-approved
 
 1. **Start.**
    `python3 -I "${CLAUDE_SKILL_DIR}/scripts/refs.py" start --project "${CLAUDE_PROJECT_DIR}" --session "${CLAUDE_SESSION_ID}" --notes-dir "<notes directory>" --question '<question>'`
-   It prints the candidates file, the notes directory and the survey note's file name. If it says a survey is still open in this session, finish that one, or ask the user whether to abandon it.
+   It prints the candidates file, the notes directory and the survey note's file name. If it says a survey is still open in this session, finish that one, or ask the user whether to abandon it. It refuses to run when a folder or file of the survey's state is a symbolic link.
 
 2. **Plan 3 to 5 search angles** that differ in terms or scope: the core method, adjacent fields, evaluations and benchmarks, critiques and negative results, foundational versus recent work. Tell the user the angles in a few lines.
 

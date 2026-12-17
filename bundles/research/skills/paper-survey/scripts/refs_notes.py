@@ -141,8 +141,8 @@ def _identifiers(text: str) -> set[str]:
 def check(state: dict[str, Any], resolved: list[dict[str, Any]]) -> list[str]:
     """Return every problem that keeps the survey from being complete."""
     notes_dir = Path(state["notes_dir"])
-    if notes_dir.is_symlink():
-        return [f"{notes_dir} has become a symbolic link; the check does not follow links"]
+    if os.path.realpath(notes_dir) != str(notes_dir):  # start stored the real path, so a link has appeared
+        return [f"{notes_dir} or a folder above it has become a symbolic link; the check does not follow links"]
     accepted = [(r, name) for r, name in zip(resolved, note_names(resolved)) if name]
     known = set().union(*(_identifiers(json.dumps(r["found"])) for r, _ in accepted)) if accepted else set()
     papers = {name[: -len(".md")] for _, name in accepted}

@@ -130,7 +130,7 @@ class ListingTest(unittest.TestCase):
 class CheckTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.notes = Path(self.tmp.name)
+        self.notes = Path(self.tmp.name).resolve()  # refs.py start stores the real path
         self.result = resolve(dict(PAPER, arxiv_id="2504.14764"), fake_get({"https://export.arxiv.org/": ATOM}))
         self.state = {"notes_dir": str(self.notes), "survey_note": "survey.md"}
         self.note = self.notes / note_name(self.result["found"])
@@ -264,9 +264,9 @@ class StopHookTest(unittest.TestCase):
 
     def test_a_passed_survey_is_checked_again_at_the_next_stop(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp)
+            project = Path(tmp).resolve()
             state = project / ".paper-survey" / "abc-123" / "state.json"
-            save_json(state, {"notes_dir": tmp, "survey_note": "survey.md", "status": "complete"})
+            save_json(state, {"notes_dir": str(project), "survey_note": "survey.md", "status": "complete"})
             save_json(state.with_name("resolved.json"), [])
             (project / "survey.md").write_text("fine\n", encoding="utf-8")
             self.assertEqual(self.run_hook(project, "abc-123"), "")
@@ -278,7 +278,7 @@ class StopHookTest(unittest.TestCase):
     def test_the_hook_neither_writes_nor_reads_through_planted_links(self) -> None:
         # The hook runs outside the sandbox; a sandboxed command could plant these links.
         with tempfile.TemporaryDirectory() as tmp:
-            project, victim = Path(tmp) / "project", Path(tmp) / "settings.json"
+            project, victim = Path(tmp).resolve() / "project", Path(tmp) / "settings.json"
             victim.write_text("{}", encoding="utf-8")
             session = project / ".paper-survey" / "s1"
             crafted = {"hooks": {"x": 1}, "notes_dir": str(project), "survey_note": "s.md", "status": "complete"}
@@ -295,7 +295,7 @@ class StopHookTest(unittest.TestCase):
 
     def test_the_hook_does_not_read_notes_through_links(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            project, elsewhere = Path(tmp) / "project", Path(tmp) / "private.md"
+            project, elsewhere = Path(tmp).resolve() / "project", Path(tmp) / "private.md"
             elsewhere.write_text("[[QA-sentinel]]\n", encoding="utf-8")
             state = project / ".paper-survey" / "s1" / "state.json"
             save_json(state, {"notes_dir": str(project), "survey_note": "survey.md", "status": "complete"})
