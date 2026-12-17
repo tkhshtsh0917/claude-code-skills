@@ -59,7 +59,7 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(len(problems), 3)
 
     def test_unterminated_front_matter_is_detected(self) -> None:
-        self.assertEqual(split_front_matter("---\nkey: 1\nbody")[0], "")
+        self.assertEqual(split_front_matter("---\nkey: 1\nbody")[::2], ("", False))
         self.assertIsNone(split_front_matter("plain text")[0])
 
     def test_hidden_folders_are_not_counted(self) -> None:
@@ -105,6 +105,26 @@ class AuditTest(unittest.TestCase):
             done = subprocess.run(command, capture_output=True, text=True, timeout=30)
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("no .obsidian folder", done.stderr)
+
+
+class RecheckTest(unittest.TestCase):
+    """Cases from the Astra re-check of 2026-12-17 (N8, N9)."""
+
+    def test_bracketed_links_with_spaces_and_empty_front_matter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            (vault / "Home.md").write_text("[go](<Paper Notes.md>)\n[bad](<No Such.md>)\n", encoding="utf-8")
+            (vault / "Paper Notes.md").write_text("Body\n", encoding="utf-8")
+            (vault / "only.md").write_text("---\n---\n", encoding="utf-8")
+            (vault / "rule.md").write_text("---\ntitle: Test\n---\n- - -\n", encoding="utf-8")
+
+            report = audit(vault, [])
+
+        self.assertEqual(report["broken_links"], [{"note": "Home.md", "target": "No Such.md", "embed": False}])
+        self.assertNotIn("Paper Notes.md", report["orphans"])
+        self.assertEqual(report["front_matter"], [])
+        self.assertEqual(report["empty"], ["only.md"])
+        self.assertEqual(split_front_matter("---\n---\nbody\n"), ("", "body\n", True))
 
 
 if __name__ == "__main__":

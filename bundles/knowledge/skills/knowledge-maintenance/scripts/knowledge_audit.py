@@ -26,7 +26,8 @@ from urllib.parse import unquote
 
 _LINK = re.compile(r"(!?)\[\[([^\]\n]+?)\]\]")
 # The destination may hold balanced parentheses, one level deep: [paper](NLP(2025).md).
-_MD_LINK = re.compile(r"(!?)\[[^\]\n]*\]\(<?((?:[^()\s>]|\([^()\s]*\))+)>?(?:\s+\"[^\"\n]*\")?\)")
+# A destination in angle brackets may hold spaces, but no line break: [go](<Paper Notes.md>).
+_MD_LINK = re.compile(r"(!?)\[[^\]\n]*\]\((?:<([^<>\n]*)>|((?:[^()\s<>]|\([^()\s]*\))+))(?:\s+\"[^\"\n]*\")?\)")
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 _KEY = re.compile(r"^([A-Za-z0-9_-]+):", re.MULTILINE)
@@ -46,14 +47,20 @@ def vault_files(vault: Path) -> list[Path]:
     return files
 
 
-def split_front_matter(text: str) -> tuple[str | None, str]:
-    """Return (front matter or None, body). An unterminated block returns ("", text)."""
-    if not text.startswith("---\n"):
-        return None, text
-    end = text.find("\n---", 4)
-    if end == -1:
-        return "", text
-    return text[4:end], text[end + 4 :].lstrip("-\n")
+def split_front_matter(text: str) -> tuple[str | None, str, bool]:
+    """Return (front matter or None, body, whether a block that opens is closed).
+
+    The block opens with a line ``---`` and closes at the next line that is ``---``; an
+    empty block (``---`` right after ``---``) is closed. An unterminated block returns
+    ("", text, False).
+    """
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].rstrip("\r\n") != "---":
+        return None, text, True
+    for index, line in enumerate(lines[1:], 1):
+        if line.rstrip("\r\n") == "---":
+            return "".join(lines[1:index]), "".join(lines[index + 1 :]), True
+    return "", text, False
 
 
 def link_target(raw: str) -> str:
@@ -99,7 +106,8 @@ def links(
         target = link_target(raw)
         if target:  # an empty target is a link to a heading in the same note
             yield {"target": target, "embed": bool(embed), "found": matches(target)}
-    for embed, raw in _MD_LINK.findall(text):
+    for embed, bracketed, plain in _MD_LINK.findall(text):
+        raw = bracketed or plain
         found = markdown_target(note, raw, paths)
         if found is not None:
             yield {"target": raw, "embed": bool(embed), "found": found}
@@ -116,8 +124,8 @@ def audit(vault: Path, required: list[str]) -> dict[str, Any]:
 
     for note in notes:
         text = (vault / note).read_text(encoding="utf-8", errors="replace")
-        meta, body = split_front_matter(text)
-        if meta == "":
+        meta, body, closed = split_front_matter(text)
+        if not closed:
             report["front_matter"].append({"note": note.as_posix(), "problem": "unterminated front matter"})
         missing = [key for key in required if key not in set(_KEY.findall(meta or ""))]
         if missing:
