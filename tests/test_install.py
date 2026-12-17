@@ -78,7 +78,7 @@ class InstallTest(unittest.TestCase):
         notes = install.install_project(self.repository, [load(self.root / "bundles/demo")], write=True)
 
         self.assertFalse((self.repository / ".claude/skills/demo/SKILL.md").exists())
-        self.assertTrue(any(note.startswith("skip") and "its hooks would run" in note for note in notes))
+        self.assertTrue(any(note.startswith("hold") and "run.py is not the bundle's file" in note for note in notes))
         self.assertTrue((self.repository / ".claude/rules/demo.md").is_file())
 
     def test_nothing_is_written_through_a_linked_folder(self) -> None:

@@ -31,7 +31,7 @@ import hooked  # noqa: E402
 import install_files  # noqa: E402
 import update  # noqa: E402
 from bundles import Bundle, available  # noqa: E402
-from ignores import append_ignores, linked, missing_ignores, not_ignored  # noqa: E402
+from ignores import append_ignores, linked, missing_ignores, not_ignored, tracked_anyway, unshared  # noqa: E402
 
 
 def plan(chosen: list[Bundle], root: Path, into: Path) -> list[install_files.Copy]:
@@ -58,13 +58,14 @@ def install_project(repository: Path, chosen: list[Bundle], write: bool, upgrade
     notes: list[str] = []
     if upgrade:
         copies, extra, notes = update.plan(copies, repository / ".claude", chosen)
-        refused = update.git_problems(repository, update.touched(copies, extra))
+    copies, extra, held = hooked.hold_hooked(copies, extra, upgrade)
+    if upgrade:
+        refused = update.same_file(copies, extra) or update.git_problems(repository, update.touched(copies, extra))
         if refused:
             sys.exit(f"cannot update: {refused[0]}")
-    copies = hooked.hold_hooked(copies)
     ignores = missing_ignores(repository / ".gitignore", chosen)
     blocked = linked(repository / ".gitignore", repository)
-    notes = install_files.describe(copies) + update.describe(copies, extra) + hooked.describe(copies) + notes
+    notes = install_files.describe(copies) + update.describe(copies, extra) + held + notes
     notes += [f"add to .gitignore: {line}" for line in ignores]
     if ignores and blocked:
         notes.append(f"skip {repository / '.gitignore'} (it is a link; add the lines by hand)")
@@ -73,7 +74,10 @@ def install_project(repository: Path, chosen: list[Bundle], write: bool, upgrade
         notes += update.apply(copies, extra, repository / ".claude", backup=False) + install_files.apply(copies)
         if ignores and not blocked:
             append_ignores(repository / ".gitignore", ignores)
-    return notes + not_ignored(repository, chosen, [] if write and not blocked else ignores)
+    notes += not_ignored(repository, chosen, [] if write and not blocked else ignores) + tracked_anyway(
+        repository, chosen
+    )
+    return notes + unshared(repository, [c.target for c in copies if c.action in ("add", "same", "replace")])
 
 
 def install_user(claude_dir: Path, chosen: list[Bundle], write: bool, upgrade: bool = False) -> list[str]:
@@ -84,8 +88,11 @@ def install_user(claude_dir: Path, chosen: list[Bundle], write: bool, upgrade: b
     notes: list[str] = []
     if upgrade:
         copies, extra, notes = update.plan(copies, root, chosen)
-    copies = hooked.hold_hooked(copies)
-    notes = install_files.describe(copies) + update.describe(copies, extra) + hooked.describe(copies) + notes
+    copies, extra, held = hooked.hold_hooked(copies, extra, upgrade)
+    clash = update.same_file(copies, extra) if upgrade else []
+    if clash:
+        sys.exit(f"cannot update: {clash[0]}")
+    notes = install_files.describe(copies) + update.describe(copies, extra) + held + notes
     if write:
         notes += update.apply(copies, extra, root, backup=True) + install_files.apply(copies)
     return notes

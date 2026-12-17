@@ -81,6 +81,20 @@ def git_problems(repository: Path, paths: list[Path]) -> list[str]:
     return []
 
 
+def same_file(copies: list[install_files.Copy], extra: list[Path]) -> list[str]:
+    """Extra files that are another name for an installed one (on a file system that ignores case, say).
+
+    Removing such a file would remove the installed one with it.
+    """
+    targets = [c.target for c in copies if c.target.exists()]
+    return [
+        f"{path} and {target} are the same file here (as on a file system that ignores case); rename it by hand"
+        for path in extra
+        for target in targets
+        if path.exists() and os.path.samefile(path, target)
+    ][:1]
+
+
 def _git(repository: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", "-C", str(repository), *args], capture_output=True, text=True)
 
