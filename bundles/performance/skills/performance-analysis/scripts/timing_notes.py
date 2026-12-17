@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 from timing_stats import FEW_RUNS, MIN_RUNS
@@ -84,3 +86,26 @@ def _gap(before: dict[str, Any], after: dict[str, Any]) -> str:
     if seconds < 5400:
         return f"{seconds / 60:.0f} min"
     return f"{seconds / 3600:.1f} h"
+
+
+def remeasured(*paths: Path) -> list[str]:
+    """Other timing files beside ``paths`` that measured the same command: earlier attempts, perhaps."""
+    found = []
+    for path in paths:
+        command = _command(path)
+        others = sorted(
+            other.name
+            for other in path.parent.glob("*.json")
+            if other.resolve() not in {p.resolve() for p in paths} and command and _command(other) == command
+        )
+        if others:
+            found.append(f"{path.name}'s command was also measured in {', '.join(others)}: say why this one is used")
+    return found
+
+
+def _command(path: Path) -> Any:
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return record.get("command") if isinstance(record, dict) else None

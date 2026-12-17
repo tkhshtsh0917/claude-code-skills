@@ -6,21 +6,23 @@ import hashlib
 import json
 import os
 import platform
+import secrets
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
-from timing_files import TimingError
+from timing_files import TimingError, refuse_links
 
 _VERSIONS = "import importlib.metadata as m, json, sys; print(json.dumps({n: m.version(n) for n in sys.argv[1:]}))"
 
 
-def environment(python: str, packages: list[str]) -> dict[str, Any]:
+def environment(python: str, packages: list[str], directory: Path) -> dict[str, Any]:
     """The machine and the code a measurement ran on, as far as the standard tools can tell."""
+    identity = machine_id(directory)
     return {
-        "machine_id": hashlib.sha256(platform.node().encode()).hexdigest()[:12],  # not the host name itself
-        "tmpdir_id": hashlib.sha256(os.environ.get("TMPDIR", "").encode()).hexdigest()[:12],
+        "machine_id": identity,
+        "tmpdir_id": hashlib.sha256((identity + os.environ.get("TMPDIR", "")).encode()).hexdigest()[:12],
         "platform": platform.platform(),
         "cpu": _cpu(),
         "cpus": os.cpu_count(),
@@ -28,6 +30,24 @@ def environment(python: str, packages: list[str]) -> dict[str, Any]:
         "git": _git(),
         "packages": _packages(python, packages),
     }
+
+
+def machine_id(directory: Path) -> str:
+    """A random name for this machine, kept in ``directory/.machine-id``; nothing derived from the host.
+
+    Timing files compared with each other must come from the same folder, which is how the
+    comparison knows they come from the same machine.
+    """
+    path = directory / ".machine-id"
+    refuse_links(path)
+    if not path.exists():
+        directory.mkdir(parents=True, exist_ok=True)
+        try:
+            with open(path, "x", encoding="utf-8") as handle:
+                handle.write(secrets.token_hex(8) + "\n")
+        except FileExistsError:
+            pass
+    return path.read_text(encoding="utf-8").strip()
 
 
 def _gpus() -> list[str]:
@@ -70,7 +90,7 @@ def _git() -> dict[str, Any] | None:
     commit = _lines(["git", "rev-parse", "HEAD"])
     if not commit:
         return None
-    return {"commit": commit[0], "dirty": bool(_lines(["git", "status", "--porcelain"]))}
+    return {"commit": commit[0], "dirty": bool(_lines(["git", "status", "--porcelain", "--untracked-files=no"]))}
 
 
 def _packages(python: str, packages: list[str]) -> dict[str, str]:
@@ -78,7 +98,7 @@ def _packages(python: str, packages: list[str]) -> dict[str, str]:
     if not packages:
         return {}
     try:
-        done = subprocess.run([python, "-c", _VERSIONS, *packages], capture_output=True, text=True, timeout=60)
+        done = subprocess.run([python, "-I", "-c", _VERSIONS, *packages], capture_output=True, text=True, timeout=60)
         return dict(json.loads(done.stdout))
     except (OSError, ValueError, subprocess.TimeoutExpired):
         raise TimingError(f"{python} could not report the versions of {', '.join(packages)}") from None

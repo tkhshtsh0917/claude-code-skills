@@ -24,8 +24,12 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python3 -I leaves the script's folder out
 
-from timing_files import TimingError, load  # noqa: E402
-from timing_notes import refusals, warnings  # noqa: E402
+from timing_files import TimingError, load, refuse_links  # noqa: E402
+from timing_notes import (  # noqa: E402
+    refusals,
+    remeasured,  # noqa: E402
+    warnings,
+)
 from timing_stats import LEVEL, decide, ratio  # noqa: E402
 
 
@@ -39,7 +43,10 @@ def main() -> None:
     try:
         if args.json and (args.json.exists() or args.json.is_symlink()):
             raise TimingError(f"{args.json} exists; give a new file for --json")
+        if args.json:
+            refuse_links(args.json.parent)
         result = compare(load(args.before), load(args.after))
+        result["warnings"] += remeasured(args.before, args.after)
     except TimingError as exc:
         sys.exit(f"error: {exc}")
 

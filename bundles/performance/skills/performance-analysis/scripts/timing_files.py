@@ -2,7 +2,8 @@
 
 A timing file is JSON: the command, how it was timed, one entry per run, the rule for
 calling a later version faster, and the machine and code it ran on. Files are created,
-never replaced, so a measurement cannot be redone quietly after its result is known.
+never replaced: measuring again needs a new name, and the comparison reports other files
+in the folder that measured the same command.
 """
 
 from __future__ import annotations
@@ -25,13 +26,22 @@ def target(directory: Path, name: str) -> Path:
     """The file for the measurement ``name`` in ``directory``, which must be free."""
     if not _NAME.fullmatch(name):
         raise TimingError(f"{name!r} is not a name: use letters, digits, '.', '_' and '-'")
-    if directory.is_symlink():
-        raise TimingError(f"{directory} is a symbolic link; the scripts do not write through links")
+    refuse_links(directory)
 
     path = directory / f"{name}.json"
     if path.exists() or path.is_symlink():
         raise TimingError(f"{path} exists; a measurement is never replaced, so give a new name")
     return path
+
+
+def refuse_links(path: Path) -> None:
+    """Refuse ``path`` if it or any folder above it, up to the working folder, is a symbolic link."""
+    here = Path.cwd()
+    current = path if path.is_absolute() else here / path
+    while current != here and current != current.parent:
+        if current.is_symlink():
+            raise TimingError(f"{current} is a symbolic link; the scripts do not write through links")
+        current = current.parent
 
 
 def save(path: Path, record: dict[str, Any]) -> None:

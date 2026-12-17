@@ -113,6 +113,20 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(again.returncode, 1)
             self.assertIn("give a new file", again.stderr)
 
+    def test_other_measurements_of_the_same_command_are_named(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            files = (("old", SLOW, "old"), ("new", [v * 0.8 for v in SLOW], "new"), ("new-first-try", SLOW, "new"))
+            for name, seconds, label in files:
+                body = record(name, seconds, command=["bench", label])
+                (folder / f"{name}.json").write_text(json.dumps(body), encoding="utf-8")
+            command = [sys.executable, "-I", str(PERFORMANCE_SCRIPTS / "compare_timings.py"), "old.json", "new.json"]
+
+            done = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+
+            self.assertIn("new.json's command was also measured in new-first-try.json", done.stdout)
+            self.assertNotIn("old.json's command", done.stdout)
+
     def test_a_file_that_is_not_a_timing_file_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

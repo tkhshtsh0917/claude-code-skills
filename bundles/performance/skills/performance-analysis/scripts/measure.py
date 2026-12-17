@@ -50,7 +50,7 @@ def measure(jobs: dict[str, list[str]], args: argparse.Namespace) -> None:
     if len(jobs) != len(args.names) or not all(jobs.values()):
         raise TimingError("give a command for each name, and two different names for a pair")
     paths = {name: target(args.dir, name) for name in jobs}  # fail before measuring, not after
-    surroundings = environment(args.python, args.packages)
+    surroundings = environment(args.python, args.packages, args.dir)
     started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
     for _ in range(args.warmup):
@@ -121,6 +121,8 @@ def _arguments() -> argparse.Namespace:
     cut = argv.index("--") if "--" in argv else len(argv)
     args = parser.parse_args(argv[:cut])
     args.command = argv[cut + 1 :]
+    if args.action == "pair" and args.before_name == args.after_name:
+        parser.error("a pair needs two different names")
     if args.command and args.action == "pair":
         parser.error("pair takes its commands with --before and --after, not after --")
     args.names = {args.name} if args.action == "run" else {args.before_name, args.after_name}

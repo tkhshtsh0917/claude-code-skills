@@ -28,12 +28,18 @@ HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE))  # last, so the target's imports are never shadowed by this folder
 
 from profile_report import memory_table, time_tables  # noqa: E402
+from timing_files import TimingError, refuse_links  # noqa: E402
 
 
 def main() -> None:
     args = _arguments()
     if args.out and (args.out.exists() or args.out.is_symlink()):
         sys.exit(f"error: {args.out} exists; give a new file for --out")
+    if args.out:
+        try:
+            refuse_links(args.out.parent)
+        except TimingError as exc:
+            sys.exit(f"error: {exc}")
 
     profiler = cProfile.Profile()
     if args.memory:

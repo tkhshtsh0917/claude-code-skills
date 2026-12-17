@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -29,15 +30,19 @@ def run_once(command: list[str], timeout: float, reported: bool) -> dict[str, An
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         start = time.perf_counter()
         try:
-            process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
+            process = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True
+            )
         except OSError as exc:
             raise TimingError(f"cannot start {command[0]!r} ({type(exc).__name__})") from None
 
-        code, usage = _wait(process, timeout)
+        code, usage, timed_out = _wait(process, timeout)
         wall = time.perf_counter() - start
 
+        if timed_out:
+            raise TimingError(f"the command ran past the time limit of {timeout:g} s and was stopped")
         if code < 0:
-            raise TimingError(f"the command was stopped by signal {-code} (the time limit is {timeout:g} s)")
+            raise TimingError(f"the command was stopped by signal {-code}")
         if code != 0:
             raise TimingError(f"the command failed with exit code {code}:\n{_tail(err)}")
         seconds = _reported_seconds(out) if reported else wall
@@ -45,16 +50,35 @@ def run_once(command: list[str], timeout: float, reported: bool) -> dict[str, An
     return {"seconds": seconds, "peak_rss_bytes": usage.ru_maxrss * _RSS_UNIT}
 
 
-def _wait(process: subprocess.Popen, timeout: float) -> tuple[int, Any]:
-    """Wait for ``process``, killing it after ``timeout`` seconds; return its exit code and resource usage."""
-    timer = threading.Timer(timeout, process.kill)
+def _wait(process: subprocess.Popen, timeout: float) -> tuple[int, Any, bool]:
+    """Wait for ``process``; return its exit code, its resource usage and whether the time limit stopped it.
+
+    The command runs in a process group of its own. After ``timeout`` seconds the whole group
+    is killed, and after the command ends whatever it left running is killed too, so that no
+    process outlives a run and slows the next one.
+    """
+    fired = threading.Event()
+
+    def stop() -> None:
+        fired.set()
+        _kill_group(process.pid)
+
+    timer = threading.Timer(timeout, stop)
     timer.start()
     try:
         _, status, usage = os.wait4(process.pid, 0)
-        process.returncode = os.waitstatus_to_exitcode(status)  # reaped: a late kill must not reach a reused pid
+        process.returncode = os.waitstatus_to_exitcode(status)
     finally:
         timer.cancel()
-    return process.returncode, usage
+        _kill_group(process.pid)  # a group outlives its leader while members remain, so its id is not reused
+    return process.returncode, usage, fired.is_set()
+
+
+def _kill_group(group: int) -> None:
+    try:
+        os.killpg(group, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def _reported_seconds(out: IO[bytes]) -> float:
