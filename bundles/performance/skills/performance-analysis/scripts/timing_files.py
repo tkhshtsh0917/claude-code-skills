@@ -45,7 +45,15 @@ def refuse_links(path: Path, base: Path | None = None) -> None:
 
 
 def save(path: Path, record: dict[str, Any]) -> None:
-    """Create ``path`` with ``record``; an existing file or link there is an error."""
+    """Create ``path`` with ``record``; an existing file or link there is an error.
+
+    The folders are checked for links once more, since the measured command ran after
+    ``target`` looked. A change made between this check and the write is not caught.
+    """
+    try:
+        refuse_links(path.parent)
+    except TimingError as exc:
+        raise TimingError(f"{exc}; it appeared during the measurement, and nothing was written") from None
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with open(path, "x", encoding="utf-8") as handle:

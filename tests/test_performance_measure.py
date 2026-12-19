@@ -115,6 +115,26 @@ class MeasureTest(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertEqual(list(elsewhere.iterdir()), [])
 
+    def test_a_link_put_in_the_folders_place_while_measuring_is_not_written_through(self) -> None:
+        (self.folder / "other").mkdir()
+        swap = "import os; os.rename('.performance', 'before'); os.symlink('other', '.performance')"
+
+        done = measure(self.folder, "run", "baseline", "--runs", 1, "--warmup", 0, "--", sys.executable, "-c", swap)
+
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("is a symbolic link", done.stderr)
+        self.assertIn("nothing was written", done.stderr)
+        self.assertEqual(list((self.folder / "other").iterdir()), [])
+        self.assertEqual([path.name for path in (self.folder / "before").iterdir()], [".machine-id"])
+
+    def test_a_folder_the_command_removed_is_made_again(self) -> None:
+        wipe = "import shutil; shutil.rmtree('.performance')"
+
+        done = measure(self.folder, "run", "baseline", "--runs", 1, "--warmup", 0, "--", sys.executable, "-c", wipe)
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue((self.folder / ".performance" / "baseline.json").is_file())
+
     def test_a_pair_needs_two_names(self) -> None:
         done = measure(self.folder, "pair", "x", "x", "--before", "true", "--after", "true", "--runs", 1)
 
