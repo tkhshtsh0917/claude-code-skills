@@ -86,10 +86,11 @@ class InstallRecheckTest(unittest.TestCase):
 
     def test_an_extra_name_for_an_installed_file_stops_the_update(self) -> None:
         # A hard link stands in for a name that differs only in case on a file system that ignores case.
+        # Its name differs in more than case, so that the link can be made on such a file system too.
         demo = self.bundle({"skills/demo/SKILL.md": "skill\n"})
         install.install_project(self.repository, [demo], write=True)
         skill = self.repository / ".claude/skills/demo"
-        os.link(skill / "SKILL.md", skill / "skill.md")
+        os.link(skill / "SKILL.md", skill / "alias.md")
         git(self.repository, "add", "-A")
         git(self.repository, "commit", "-qm", "install")
 
@@ -97,7 +98,9 @@ class InstallRecheckTest(unittest.TestCase):
             install.install_project(self.repository, [demo], write=True, upgrade=True)
 
         self.assertIn("are the same file here", str(raised.exception))
-        self.assertTrue((skill / "skill.md").exists())
+        self.assertTrue((skill / "SKILL.md").is_file() and (skill / "alias.md").is_file())
+        self.assertEqual(len(os.listdir(skill)), 2)
+        self.assertEqual(git(self.repository, "status", "--porcelain"), "")
 
     def test_what_git_would_lose_or_keep_is_reported(self) -> None:
         demo = self.bundle(
