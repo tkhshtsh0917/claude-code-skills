@@ -117,7 +117,12 @@ class LockChecksTest(unittest.TestCase):
             self.assertFalse((suite / "protocol.lock").exists())
 
     def test_a_lock_with_a_damaged_date_or_count_is_not_trusted(self) -> None:
-        for change in ({"locked_at": None}, {"locked_at": "yesterday"}, {"revisions": -1}, {"revisions": True}):
+        impossible = ("2026-99-99T99:99:99Z", "2026-02-30T00:00:00Z", "2025-02-29T12:00:00Z", "2026-12-19T24:00:00Z")
+        dates: list[dict[str, object]] = [
+            {"locked_at": value} for value in (None, "yesterday", "2026-12-19T23:59:60Z", *impossible)
+        ]
+        changes: list[dict[str, object]] = [*dates, {"revisions": -1}, {"revisions": True}]
+        for change in changes:
             with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
                 suite = make_suite(Path(tmp))
                 run_script("protocol.py", "lock", suite)
@@ -126,6 +131,24 @@ class LockChecksTest(unittest.TestCase):
 
                 self.assertEqual(run_script("protocol.py", "status", suite).returncode, 1)
                 self.assertIn("cannot be read", run_script("protocol.py", "lock", suite, "--revise").stderr)
+                self.assertEqual(json.loads(lock.read_text(encoding="utf-8"))["revisions"], change.get("revisions", 0))
+
+    def test_a_lock_dated_on_a_leap_day_or_at_the_last_second_is_sound(self) -> None:
+        for value in ("2024-02-29T12:00:00Z", "2026-12-31T23:59:59Z", "2026-01-01T00:00:00Z"):
+            with self.subTest(locked_at=value), tempfile.TemporaryDirectory() as tmp:
+                suite = make_suite(Path(tmp))
+                run_script("protocol.py", "lock", suite)
+                lock = suite / "protocol.lock"
+                lock.write_text(
+                    json.dumps({**json.loads(lock.read_text(encoding="utf-8")), "locked_at": value}), "utf-8"
+                )
+
+                status = run_script("protocol.py", "status", suite, "--confirm")
+                revised = run_script("protocol.py", "lock", suite, "--revise")
+
+                self.assertEqual(status.returncode, 0, status.stdout)
+                self.assertIn(f"locked at {value}", status.stdout)
+                self.assertIn("(revision 1)", revised.stdout)
 
 
 if __name__ == "__main__":

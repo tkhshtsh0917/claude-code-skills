@@ -8,11 +8,12 @@ import os
 import re
 import tempfile
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 TESTS = ("randomization", "t")
-_LOCKED_AT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+_LOCKED_AT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", re.ASCII)
 
 
 class ProtocolError(ValueError):
@@ -181,10 +182,14 @@ def lock_state(suite: Path, protocol: dict[str, Any], *, confirm: bool) -> LockS
 
 
 def _lock_header(lock: dict[str, Any]) -> LockState:
-    """The date and revision count of a lock; ValueError unless they look as ``protocol.py lock`` writes them."""
+    """The date and revision count of a lock; ValueError unless they are what ``protocol.py lock`` writes.
+
+    The date must be a UTC time that exists, written as ``2026-01-31T12:00:00Z``.
+    """
     locked_at, revisions = lock["locked_at"], lock.get("revisions", 0)
     if not isinstance(locked_at, str) or not _LOCKED_AT.fullmatch(locked_at):
         raise ValueError("locked_at is not a UTC time such as 2026-01-31T12:00:00Z")
+    datetime.strptime(locked_at, "%Y-%m-%dT%H:%M:%SZ")  # ValueError for a day or time that does not exist
     if not isinstance(revisions, int) or isinstance(revisions, bool) or revisions < 0:
         raise ValueError("revisions is not a count")
     return LockState(locked_at, revisions)
