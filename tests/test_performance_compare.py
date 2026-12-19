@@ -127,6 +127,35 @@ class CommandLineTest(unittest.TestCase):
             self.assertIn("new.json's command was also measured in new-first-try.json", done.stdout)
             self.assertNotIn("old.json's command", done.stdout)
 
+    def test_files_that_do_not_say_where_they_were_measured_are_refused(self) -> None:
+        complete: dict[str, Any] = {"machine_id": "m1", "gpu": [], "tmpdir_id": "t1", "git": None, "packages": {}}
+        lacking: tuple[dict[str, Any], ...] = (
+            {},
+            {**complete, "machine_id": ""},
+            {**complete, "machine_id": None},
+            {**complete, "gpu": None},
+        )
+        for environment in lacking:
+            with self.subTest(environment=environment), tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                for name, seconds in (("old", SLOW), ("new", [value * 0.5 for value in SLOW])):
+                    body = record(name, seconds, environment=environment)
+                    (folder / f"{name}.json").write_text(json.dumps(body), encoding="utf-8")
+                command = [
+                    sys.executable,
+                    "-I",
+                    str(PERFORMANCE_SCRIPTS / "compare_timings.py"),
+                    "old.json",
+                    "new.json",
+                ]
+
+                done = subprocess.run([*command, "--json", "out.json"], cwd=folder, capture_output=True, text=True)
+
+                self.assertEqual(done.returncode, 1)
+                self.assertIn("does not say which machine and GPUs", done.stderr)
+                self.assertNotIn("Decision", done.stdout)
+                self.assertFalse((folder / "out.json").exists())
+
     def test_a_file_that_is_not_a_timing_file_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

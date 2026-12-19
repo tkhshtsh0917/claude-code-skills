@@ -68,7 +68,16 @@ def load(path: Path) -> dict[str, Any]:
         raise TimingError(f"{path}: every run needs a positive 'seconds'")
     if not _is_share(record.get("min_improvement")) or not isinstance(record.get("environment"), dict):
         raise TimingError(f"{path}: 'min_improvement' or 'environment' is missing or malformed")
+    if not _names_machine(record["environment"]):
+        # Two files that both lack these would otherwise pass as "the same machine".
+        raise TimingError(f"{path}: 'environment' does not say which machine and GPUs it was measured on")
     return record
+
+
+def _names_machine(environment: dict[str, Any]) -> bool:
+    """True if a machine id is given, and the GPUs as a list (empty where there is none)."""
+    identity = environment.get("machine_id")
+    return isinstance(identity, str) and bool(identity.strip()) and isinstance(environment.get("gpu"), list)
 
 
 def _is_run(run: Any) -> bool:

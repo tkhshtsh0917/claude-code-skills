@@ -7,8 +7,9 @@ The rule comes from the first file, where it was set before measuring: "faster" 
 whole 95% interval of after/before to lie below ``1 - min_improvement``. An interval
 wholly above 1 is "slower"; anything else is "no decision", which is not "the same".
 
-It refuses files from different machines or timed in different ways, and warns about
-what weakens the comparison. It reads only; ``--json`` writes a new file and never replaces one.
+It refuses files from different machines, files that do not say which machine and GPUs they
+were measured on, and files timed in different ways, and warns about what weakens the
+comparison. It reads only; ``--json`` writes a new file and never replaces one.
 
 Run with ``python3 -I`` (Python 3.9+, standard library only).
 """
