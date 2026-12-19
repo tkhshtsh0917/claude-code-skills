@@ -34,9 +34,9 @@ def target(directory: Path, name: str) -> Path:
     return path
 
 
-def refuse_links(path: Path) -> None:
-    """Refuse ``path`` if it or any folder above it, up to the working folder, is a symbolic link."""
-    here = Path.cwd()
+def refuse_links(path: Path, base: Path | None = None) -> None:
+    """Refuse ``path`` if it or any folder above it, up to ``base`` (the working folder), is a symbolic link."""
+    here = base or Path.cwd()
     current = path if path.is_absolute() else here / path
     while current != here and current != current.parent:
         if current.is_symlink():

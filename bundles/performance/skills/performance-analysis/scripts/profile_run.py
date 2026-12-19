@@ -8,7 +8,8 @@ Run it with the project's own interpreter (for example ``uv run python``), from 
 folder the script is normally run from. A profile shows where to look, not how long
 the code takes: the profiler slows Python code far more than native code, time spent
 waiting for a GPU is charged to whichever call waits, and ``--memory`` (tracemalloc)
-sees Python's own allocations only. Take timings with ``measure.py``.
+sees Python's own allocations only. Take timings with ``measure.py``. ``--out`` is taken from
+the folder this script starts in, wherever the target moves to.
 
 Python 3.9+, standard library only.
 """
@@ -33,13 +34,9 @@ from timing_files import TimingError, refuse_links  # noqa: E402
 
 def main() -> None:
     args = _arguments()
-    if args.out and (args.out.exists() or args.out.is_symlink()):
-        sys.exit(f"error: {args.out} exists; give a new file for --out")
-    if args.out:
-        try:
-            refuse_links(args.out.parent)
-        except TimingError as exc:
-            sys.exit(f"error: {exc}")
+    start = Path.cwd()
+    out = start / args.out if args.out else None  # fixed now: the target may change the working folder
+    _check_out(out, start)
 
     profiler = cProfile.Profile()
     if args.memory:
@@ -55,9 +52,25 @@ def main() -> None:
         report += ["", *memory_table(snapshot, peak, args.top)]
     text = "\n".join(report)
     print(text)
-    if args.out:
-        with open(args.out, "x", encoding="utf-8") as handle:
-            handle.write(text + "\n")
+    if out:
+        _check_out(out, start)  # again: the target ran in this process and may have changed the folders
+        try:
+            with open(out, "x", encoding="utf-8") as handle:
+                handle.write(text + "\n")
+        except OSError as exc:
+            sys.exit(f"error: the report above was not written to {out} ({type(exc).__name__})")
+
+
+def _check_out(out: Path | None, start: Path) -> None:
+    """Exit unless ``out`` is a new file that no symbolic link below ``start`` leads to."""
+    if out is None:
+        return
+    if out.exists() or out.is_symlink():
+        sys.exit(f"error: {out} exists; give a new file for --out")
+    try:
+        refuse_links(out.parent, start)
+    except TimingError as exc:
+        sys.exit(f"error: {exc}")
 
 
 def _run(profiler: cProfile.Profile, args: argparse.Namespace) -> str:

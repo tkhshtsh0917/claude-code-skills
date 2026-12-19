@@ -63,6 +63,30 @@ class ProfileTest(unittest.TestCase):
         self.assertIn("the target failed (RuntimeError)", failed.stderr)
         self.assertNotIn("## By own time", failed.stdout)
 
+    def test_the_report_goes_where_it_was_asked_for_even_if_the_target_changes_folder(self) -> None:
+        for name in ("sub", "reports", "other"):
+            (self.folder / name).mkdir()
+        (self.folder / "sub" / "reports").symlink_to(self.folder / "other")
+        (self.folder / "mover.py").write_text("import os\nos.chdir('sub')\n", encoding="utf-8")
+
+        done = profile(self.folder, "--out", "reports/profile.md", "mover.py")
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue((self.folder / "reports" / "profile.md").is_file())
+        self.assertEqual(list((self.folder / "other").iterdir()), [])
+
+    def test_a_link_the_target_puts_in_the_way_is_not_written_through(self) -> None:
+        (self.folder / "reports").mkdir()
+        (self.folder / "other").mkdir()
+        swap = "import os\nos.rename('reports', 'moved')\nos.symlink('other', 'reports')\n"
+        (self.folder / "swap.py").write_text(swap, encoding="utf-8")
+
+        done = profile(self.folder, "--out", "reports/profile.md", "swap.py")
+
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("symbolic link", done.stderr)
+        self.assertEqual(list((self.folder / "other").iterdir()), [])
+
     def test_a_module_is_run_as_python_dash_m_would(self) -> None:
         (self.folder / "app" / "__init__.py").write_text("", encoding="utf-8")
         (self.folder / "app" / "tool.py").write_text("print('module ran as', __name__)\n", encoding="utf-8")
