@@ -144,9 +144,13 @@ def _check_output(path: Path, suite: Path, protocol: dict[str, Any]) -> None:
         sys.exit(f"{path} exists; give a new file for --json")
     if not path.parent.is_dir():
         sys.exit(f"{path.parent} is not an existing folder; create it or give another file for --json")
-    if protocol.get("confirm"):
-        log = resolve(suite, protocol["confirm"]["qrels"]).parent / CONFIRM_LOG
-        if path.name == CONFIRM_LOG and os.path.realpath(path.parent) == os.path.realpath(log.parent):
+    if protocol.get("confirm") and path.name.casefold() == CONFIRM_LOG.casefold():
+        # Compared without case: where the file system ignores it, Confirm-runs.jsonl is the log.
+        try:
+            reserved = os.path.samefile(path.parent, resolve(suite, protocol["confirm"]["qrels"]).parent)
+        except OSError:
+            reserved = False  # the confirm folder is not here, so this is another folder
+        if reserved:
             sys.exit(f"{path} is where confirm runs are counted; give another file for --json")
 
 

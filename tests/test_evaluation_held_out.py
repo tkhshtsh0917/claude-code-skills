@@ -1,4 +1,4 @@
-"""The confirm split stays held out: no development step reads its qrels."""
+"""The confirm split stays held out: no development step reads its qrels, and nothing else takes its log's name."""
 
 from __future__ import annotations
 
@@ -72,6 +72,26 @@ class HeldOutTest(unittest.TestCase):
         self.assertEqual(scored.returncode, 0, scored.stderr)
         self.assertIn("- Mode: development", scored.stdout)
         self.assertEqual(status.returncode, 0, status.stdout)
+
+    def test_the_log_name_is_reserved_whatever_its_case(self) -> None:
+        suite = make_suite(self.root)
+        base, candidate = self.runs()
+        run_script("protocol.py", "lock", suite)
+        holdout, elsewhere = self.root / "holdout", self.root / "reports"
+        elsewhere.mkdir()
+
+        for name in ("confirm-runs.jsonl", "Confirm-runs.jsonl", "CONFIRM-RUNS.JSONL"):
+            with self.subTest(name=name):
+                refused = run_script("compare_runs.py", suite, base, candidate, "--json", holdout / name)
+                self.assertIn("is where confirm runs are counted", refused.stderr)
+        self.assertEqual(sorted(os.listdir(holdout)), ["confirm.qrels"])
+
+        allowed = [holdout / "dev-report.json", elsewhere / "Confirm-runs.jsonl"]
+        for path in allowed:
+            self.assertEqual(run_script("compare_runs.py", suite, base, candidate, "--json", path).returncode, 0)
+        confirmed = run_script("compare_runs.py", suite, base, candidate, "--confirm")
+        self.assertEqual(confirmed.returncode, 0, confirmed.stderr)
+        self.assertIn("CONFIRMATION run 1", confirmed.stdout)
 
 
 if __name__ == "__main__":
