@@ -57,13 +57,13 @@ Ask the user one question at a time, each with your recommendation and the reaso
    }
    ```
 
-   `baseline` is the baseline run's file name without its extension; `test` is `randomization` or `t` (where every query differs by the same amount, the t test is undefined and gives no decision; such a comparison still counts in Holm's adjustment of the others, and its adjusted p-value is undefined); paths start at the suite folder. Take `min_effect` from the user and from what a difference is worth, never from the differences seen in step 4. One primary measure; the others are descriptive.
+   `baseline` is the baseline run's file name without its extension; the confirm qrels must be a file of their own (every script stops, locked or not, when the dev qrels or a `frozen` entry is the same file); `test` is `randomization` or `t` (where every query differs by the same amount, the t test is undefined and gives no decision; such a comparison still counts in Holm's adjustment of the others, and its adjusted p-value is undefined); paths start at the suite folder. Take `min_effect` from the user and from what a difference is worth, never from the differences seen in step 4. One primary measure; the others are descriptive.
 
    With the draft written and runs at hand, run the comparison of step 9 on the dev split (it is marked exploratory) and read the share of the top k that is judged, the queries without a relevant document and the unanswered queries. A candidate that retrieves many unjudged documents cannot be compared fairly with these qrels. Fix `min_effect` before you look at the differences.
 
 7. **Audit.** Start the `evaluation-auditor` agent with the suite's path and nothing else from this conversation. Open each line it cites, drop a finding whose quote does not exist or does not say what the finding claims, and say how many you dropped. Report the rest by severity and change the protocol where the user agrees.
 
-8. **Hand over the lock.** The user runs it in their own terminal, outside Claude Code: `python3 -I .claude/skills/evaluation-design/scripts/protocol.py lock <suite>`. Do not run it yourself; the script refuses inside Claude Code. It also refuses when the dev and confirm qrels are the same file, and treats a lock whose date or revision count is damaged as unreadable. Afterwards confirm with the command of step 1.
+8. **Hand over the lock.** The user runs it in their own terminal, outside Claude Code: `python3 -I .claude/skills/evaluation-design/scripts/protocol.py lock <suite>`. Do not run it yourself; the script refuses inside Claude Code. It treats a lock whose date or revision count is damaged as unreadable. Afterwards confirm with the command of step 1.
 
 9. **Compare,** once the runs exist:
    `uv run python "${CLAUDE_SKILL_DIR}/scripts/compare_runs.py" "<suite>" <baseline run> <other runs>`

@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -39,7 +38,6 @@ from protocol_files import (  # noqa: E402
     lock_state,
     refuse_inside_claude_code,
     replace_file,
-    resolve,
     tracked,
 )
 
@@ -61,9 +59,6 @@ def cmd_lock(suite: Path, revise: bool) -> int:
         )
         return 1
 
-    if _same_qrels(suite, protocol):
-        print("the dev and confirm qrels are the same file: the confirm split must be held out", file=sys.stderr)
-        return 1
     try:
         hashes = {label: digest(path) for label, path in tracked(suite, protocol).items()}
     except OSError as exc:
@@ -77,17 +72,6 @@ def cmd_lock(suite: Path, revise: bool) -> int:
     replace_file(suite / "protocol.lock", json.dumps({**lock, "files": hashes}, indent=2) + "\n")
     print(f"locked {len(hashes)} files" + (f" (revision {revisions})" if revisions else ""))
     return 0
-
-
-def _same_qrels(suite: Path, protocol: dict) -> bool:
-    """True when the dev and confirm qrels name one file, however the paths are spelled (links, ``..``)."""
-    if not protocol.get("confirm"):
-        return False
-    dev, confirm = (resolve(suite, protocol[split]["qrels"]) for split in ("dev", "confirm"))
-    try:
-        return os.path.samefile(dev, confirm)
-    except OSError:
-        return os.path.realpath(dev) == os.path.realpath(confirm)  # the digest step reports a missing file
 
 
 def _present(path: Path) -> bool:

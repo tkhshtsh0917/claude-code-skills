@@ -65,10 +65,37 @@ def load_protocol(suite: Path) -> dict[str, Any]:
     if not (suite / "protocol.md").is_file() or not (suite / "protocol.md").read_text(encoding="utf-8").strip():
         raise ProtocolError(f"{suite / 'protocol.md'} is missing or empty: write down what is measured and why")
 
-    problems = _problems(protocol)
+    problems = _problems(protocol) or _not_held_out(suite, protocol)
     if problems:
         raise ProtocolError("protocol.json: " + "; ".join(problems))
     return protocol
+
+
+def _not_held_out(suite: Path, protocol: dict[str, Any]) -> list[str]:
+    """Why the confirm qrels are not held out: the dev split or ``frozen`` names the same file.
+
+    Development runs read the dev qrels and the frozen files, so the confirm qrels must be
+    neither, however the paths are spelled (links, ``..``, letter case where that is ignored).
+    Checked whenever the protocol is read, locked or not. The confirm file itself may be
+    missing or unreadable here, as it is in a session that must not see it.
+    """
+    if not protocol.get("confirm"):
+        return []
+    confirm = resolve(suite, protocol["confirm"]["qrels"])
+    problems = []
+    if _same_file(resolve(suite, protocol["dev"]["qrels"]), confirm):
+        problems.append("the dev and confirm qrels are the same file: the confirm split must be held out")
+    listed = [path for path in protocol.get("frozen", []) if _same_file(resolve(suite, path), confirm)]
+    if listed:
+        problems.append(f"'frozen' lists the confirm qrels ({listed[0]}): development runs read frozen files")
+    return problems
+
+
+def _same_file(one: Path, other: Path) -> bool:
+    try:
+        return os.path.samefile(one, other)
+    except OSError:  # one of them is missing or cannot be read: compare the paths
+        return os.path.realpath(one) == os.path.realpath(other)
 
 
 def _problems(protocol: Any) -> list[str]:
