@@ -121,8 +121,9 @@ def _arguments() -> argparse.Namespace:
     cut = argv.index("--") if "--" in argv else len(argv)
     args = parser.parse_args(argv[:cut])
     args.command = argv[cut + 1 :]
-    if args.action == "pair" and args.before_name == args.after_name:
-        parser.error("a pair needs two different names")
+    if args.action == "pair" and args.before_name.casefold() == args.after_name.casefold():
+        # Run and run are one file where the file system ignores case: the second would be lost after measuring.
+        parser.error("a pair needs two different names, and not ones that differ only in letter case")
     if args.command and args.action == "pair":
         parser.error("pair takes its commands with --before and --after, not after --")
     args.names = {args.name} if args.action == "run" else {args.before_name, args.after_name}

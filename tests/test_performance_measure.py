@@ -122,6 +122,19 @@ class MeasureTest(unittest.TestCase):
         self.assertIn("two different names", done.stderr)
         self.assertFalse((self.folder / ".performance").exists())
 
+    def test_a_pair_whose_names_differ_only_in_case_is_refused_before_measuring(self) -> None:
+        marker = self.folder / "ran"
+        touch = f"{sys.executable} -c \"open({str(marker)!r}, 'w')\""
+
+        done = measure(self.folder, "pair", "Run", "run", "--before", touch, "--after", touch, "--runs", 1)
+        apart = measure(self.folder, "pair", "run-a", "run-b", "--before", "true", "--after", "true", "--runs", 1)
+
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("differ only in letter case", done.stderr)
+        self.assertFalse(marker.exists())
+        self.assertEqual(apart.returncode, 0, apart.stderr)
+        self.assertEqual(len(list((self.folder / ".performance").glob("run-*.json"))), 2)
+
     def test_the_time_limit_stops_the_whole_group_and_signals_are_named(self) -> None:
         marker = self.folder / "late"
         script = (
