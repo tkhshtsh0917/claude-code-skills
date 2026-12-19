@@ -52,7 +52,25 @@ def requirements(chosen: list[Bundle]) -> list[str]:
 
 
 def install_project(repository: Path, chosen: list[Bundle], write: bool, upgrade: bool = False) -> list[str]:
-    """Plan the bundles into ``repository/.claude``; apply the plan when ``write``."""
+    """The notes of ``run_project``: what it does, keeps or warns about."""
+    return run_project(repository, chosen, write, upgrade)[0]
+
+
+def install_user(claude_dir: Path, chosen: list[Bundle], write: bool, upgrade: bool = False) -> list[str]:
+    """The notes of ``run_user``."""
+    return run_user(claude_dir, chosen, write, upgrade)[0]
+
+
+def _writes(copies: list[install_files.Copy], extra: list[Path]) -> bool:
+    """True if the plan adds, replaces or removes a file; kept files and warnings change nothing."""
+    return bool(extra) or any(copy.action in ("add", "replace") for copy in copies)
+
+
+def run_project(repository: Path, chosen: list[Bundle], write: bool, upgrade: bool = False) -> tuple[list[str], bool]:
+    """Plan the bundles into ``repository/.claude``; apply the plan when ``write``.
+
+    Returns the notes, and whether a file is written (or would be, without ``write``).
+    """
     copies = plan(chosen, repository, Path(".claude"))
     extra: list[Path] = []
     notes: list[str] = []
@@ -77,11 +95,15 @@ def install_project(repository: Path, chosen: list[Bundle], write: bool, upgrade
     notes += not_ignored(repository, chosen, [] if write and not blocked else ignores) + tracked_anyway(
         repository, chosen
     )
-    return notes + unshared(repository, [c.target for c in copies if c.action in ("add", "same", "replace")])
+    notes += unshared(repository, [c.target for c in copies if c.action in ("add", "same", "replace")])
+    return notes, _writes(copies, extra) or (bool(ignores) and not blocked)
 
 
-def install_user(claude_dir: Path, chosen: list[Bundle], write: bool, upgrade: bool = False) -> list[str]:
-    """Plan the bundles into ``claude_dir`` (``~/.claude``, which may itself be a link); apply when ``write``."""
+def run_user(claude_dir: Path, chosen: list[Bundle], write: bool, upgrade: bool = False) -> tuple[list[str], bool]:
+    """Plan the bundles into ``claude_dir`` (``~/.claude``, which may itself be a link); apply when ``write``.
+
+    Returns the notes, and whether a file is written (or would be, without ``write``).
+    """
     root = claude_dir.resolve()
     copies = plan(chosen, root, Path())
     extra: list[Path] = []
@@ -95,7 +117,7 @@ def install_user(claude_dir: Path, chosen: list[Bundle], write: bool, upgrade: b
     notes = install_files.describe(copies) + update.describe(copies, extra) + held + notes
     if write:
         notes += update.apply(copies, extra, root, backup=True) + install_files.apply(copies)
-    return notes
+    return notes, _writes(copies, extra)
 
 
 def user_dir(environ: dict[str, str]) -> Path:
@@ -154,16 +176,18 @@ def main() -> None:
 
     chosen = choose(args.bundles, "project" if args.project else "user", bundles)
     if args.project:
-        notes = install_project(args.project.resolve(), chosen, args.write, args.update)
+        notes, changed = run_project(args.project.resolve(), chosen, args.write, args.update)
     else:
-        notes = install_user(user_dir(dict(os.environ)), chosen, args.write, args.update)
+        notes, changed = run_user(user_dir(dict(os.environ)), chosen, args.write, args.update)
 
     print("\n".join(notes) if notes else "nothing to change")
     needs = requirements(chosen)
     if needs:
         print("\n" + "\n".join(needs))
-    if notes and not args.write:
+    if changed and not args.write:
         print("\nrun again with --write to apply")
+    elif notes and not changed:  # kept files and warnings only: nothing was written, and nothing would be
+        print("\nnothing to change")
 
 
 if __name__ == "__main__":
